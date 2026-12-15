@@ -299,6 +299,8 @@ Restore memakai `gdrive-crypt:backups/...`. Pindahkan dulu backup lama kalau mau
 
 ## F. Pemantauan pertumbuhan (skala)
 
+Rencana jika klien ingin backup ke Drive mereka sendiri: [planning/backup-per-tenant.md](planning/backup-per-tenant.md).
+
 Backup ini **dump penuh** tiap hari (`pg_dump` seluruh DB, bukan inkremental). Ukuran file, waktu dump, dan pemakaian Drive
 naik kurang lebih sebanding dengan ukuran DB. Perkiraan kasar (tergantung isi data dan spek VPS):
 

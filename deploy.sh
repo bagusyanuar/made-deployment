@@ -14,8 +14,8 @@
 #
 set -euo pipefail
 
-SSH_ALIAS="${SSH_ALIAS:-made-vps}"
-SERVER_PATH="${SERVER_PATH:-/home/made-vps}"
+SSH_ALIAS="${SSH_ALIAS:-vps-hostinger}"
+SERVER_PATH="${SERVER_PATH:-/root/made-deployment}"
 FRONTEND_TAG="${FRONTEND_TAG:-latest}"
 CERT_DOMAINS="madeprinting cashpro"
 
@@ -39,7 +39,7 @@ info() { echo "==> $*"; }
 # ---- 0. Cek file lokal -----------------------------------------------------
 for f in shared-nginx/docker-compose.yaml shared-nginx/conf.d/00-common.conf \
          shared-nginx/snippets/tenant-locations.conf tenants/_template/docker-compose.yaml \
-         create-tenant.sh update-tenants.sh migrate-main-tenant.sh; do
+         create-tenant.sh update-tenants.sh migrate-main-tenant.sh backup-gdrive.sh; do
   [[ -f "$f" ]] || die "file tidak ditemukan: $f"
 done
 
@@ -82,8 +82,8 @@ info "shared-nginx/conf.d/ (tanpa --delete)"
 info "tenants/_template/ (--delete)"
 "${RSYNC[@]}" --delete tenants/_template/ "$REMOTE/tenants/_template/"
 
-info "create-tenant.sh, update-tenants.sh, migrate-main-tenant.sh"
-"${RSYNC[@]}" create-tenant.sh update-tenants.sh migrate-main-tenant.sh "$REMOTE/"
+info "create-tenant.sh, update-tenants.sh, migrate-main-tenant.sh, backup-gdrive.sh"
+"${RSYNC[@]}" create-tenant.sh update-tenants.sh migrate-main-tenant.sh backup-gdrive.sh "$REMOTE/"
 
 # ---- 2. Sertifikat (tidak masuk git) --------------------------------------
 for d in $CERT_DOMAINS; do
@@ -97,7 +97,7 @@ done
 
 if [[ $DRY_RUN -eq 1 ]]; then info "DRY-RUN selesai"; exit 0; fi
 
-ssh "$SSH_ALIAS" "chmod +x '$SERVER_PATH/create-tenant.sh' '$SERVER_PATH/update-tenants.sh' '$SERVER_PATH/migrate-main-tenant.sh'"
+ssh "$SSH_ALIAS" "chmod +x '$SERVER_PATH/create-tenant.sh' '$SERVER_PATH/update-tenants.sh' '$SERVER_PATH/migrate-main-tenant.sh' '$SERVER_PATH/backup-gdrive.sh'"
 
 if [[ $NO_RESTART -eq 1 ]]; then
   info "Selesai (--no-restart). Terapkan manual: cd $SERVER_PATH/shared-nginx && docker compose up -d"

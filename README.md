@@ -17,6 +17,7 @@ Internet ── Cloudflare ── shared-nginx (80/443, cert wildcard per domain
 
 Perencanaan, alasan desain, dan estimasi kapasitas: [docs/planning/isolated-tenant-stack.md](docs/planning/isolated-tenant-stack.md).
 Migrasi tenant utama dari stack lama: [docs/migration-main-tenant.md](docs/migration-main-tenant.md).
+Backup otomatis DB ke Google Drive: [docs/backup-gdrive.md](docs/backup-gdrive.md).
 
 ---
 
@@ -29,6 +30,7 @@ Repo ini (di laptop):
 ├── deploy.sh               # laptop -> VPS: kirim layer shared, pull frontend, reload nginx
 ├── create-tenant.sh        # VPS: buat tenant baru
 ├── update-tenants.sh       # VPS: update backend semua/sebagian tenant
+├── backup-gdrive.sh        # VPS (cron): pg_dump semua tenant -> upload Google Drive via rclone
 ├── migrate-main-tenant.sh  # VPS, sekali: pindahkan tenant utama dari stack lama (prepare/cutover/rollback)
 ├── shared-nginx/
 │   ├── docker-compose.yaml # nginx + frontend shared
@@ -44,7 +46,7 @@ Repo ini (di laptop):
 └── docs/
 ```
 
-Di VPS (`/home/made-vps/`): sama seperti di atas, ditambah `tenants/<nama>/` (dibuat `create-tenant.sh`,
+Di VPS (`/root/made-deployment/`): sama seperti di atas, ditambah `tenants/<nama>/` (dibuat `create-tenant.sh`,
 berisi `.env`, `env/backend/.env`, `.logs/`) dan `backups/<nama>/` (dump DB dari `update-tenants.sh`).
 
 ---
@@ -62,7 +64,7 @@ berisi `.env`, `env/backend/.env`, `.logs/`) dan `backups/<nama>/` (dump DB dari
    (range di https://www.cloudflare.com/ips-v4 dan ips-v6) supaya IP client asli terbaca.
 4. Dari laptop: `./deploy.sh` (kirim semua + jalankan `shared-nginx`).
    **Server yang sudah menjalankan stack lama:** jangan langsung; ikuti [docs/migration-main-tenant.md](docs/migration-main-tenant.md) (`./deploy.sh --no-restart` dulu).
-   Variabel: `SSH_ALIAS` (default `made-vps`), `SERVER_PATH` (default `/home/made-vps`).
+   Variabel: `SSH_ALIAS` (default `vps-hostinger`), `SERVER_PATH` (default `/root/made-deployment`).
 
 ---
 
@@ -111,7 +113,7 @@ services:
     ports:
       - "127.0.0.1:5433:5432"   # port host unik per tenant
 ```
-lalu `docker compose up -d db` dan buka SSH tunnel: `ssh -L 5433:127.0.0.1:5433 made-vps`.
+lalu `docker compose up -d db` dan buka SSH tunnel: `ssh -L 5433:127.0.0.1:5433 vps-hostinger`.
 Hapus override setelah selesai.
 
 ---
@@ -120,7 +122,7 @@ Hapus override setelah selesai.
 
 - **Jangan** `docker compose down -v` di folder tenant: menghapus data DB tenant.
 - Secret (`.env`, `env/backend/.env`, cert) tidak masuk git dan hanya ada di server / `shared-nginx/cert` lokal. Masukkan ke backup aman.
-- Backup `pg_dump` dari `update-tenants.sh` ada di disk VPS yang sama. Siapkan salinan off-site (cron + R2/S3).
+- Backup `pg_dump` dari `update-tenants.sh` ada di disk VPS yang sama. Salinan off-site: [backup-gdrive.sh](backup-gdrive.sh) (cron, Google Drive), lihat [docs/backup-gdrive.md](docs/backup-gdrive.md).
 - Satu `JWT_SECRET` dan password DB per tenant. Jangan copy antar tenant.
 - Domain baru = zona Cloudflare baru + cert wildcard baru + `snippets/ssl-<domain>.conf` + conf nginx, lalu tambah entri domain di `create-tenant.sh`.
 - Subdomain `pos`, `api`, `api-made`, `www`, dll. dicadangkan (ditolak `create-tenant.sh`).

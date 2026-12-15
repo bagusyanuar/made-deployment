@@ -10,7 +10,7 @@
 # Detail dan penjelasan: docs/migration-main-tenant.md
 set -euo pipefail
 
-BASE_DIR="${BASE_DIR:-/home/made-vps}"
+BASE_DIR="${BASE_DIR:-/root/made-deployment}"
 TENANTS_DIR="$BASE_DIR/tenants"
 NGINX_DIR="$BASE_DIR/shared-nginx"
 TENANT_NAME="made"

@@ -119,7 +119,7 @@ Jika static React di-serve langsung oleh `shared-nginx` atau 1 shared frontend c
 Pisahkan direktori `shared-nginx` dan masing-masing tenant agar deployment dan maintenance tidak saling menimpa:
 
 ```text
-/home/made-vps/
+/root/made-deployment/
 ├── shared-nginx/
 │   ├── docker-compose.yaml
 │   ├── cert/

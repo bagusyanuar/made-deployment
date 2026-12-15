@@ -18,7 +18,7 @@ karena nginx menolak start kalau ada conf yang menunjuk cert yang hilang.
 
 ### 2. Di VPS: persiapan (stack lama tetap jalan)
 ```bash
-cd /home/made-vps
+cd /root/made-deployment
 ./migrate-main-tenant.sh prepare
 ```
 Script membaca konfigurasi dari container lama yang **sedang berjalan** (bukan dari file), lalu membuat `tenants/made`:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # update-tenants.sh: update backend (container `app`) semua tenant, satu per satu.
-# Dijalankan DI VPS (default BASE_DIR=/home/made-vps). Frontend + nginx diupdate lewat deploy.sh.
+# Dijalankan DI VPS (default BASE_DIR=/root/made-deployment). Frontend + nginx diupdate lewat deploy.sh.
 #
 #   ./update-tenants.sh --list                       # lihat tenant, tag, image yang sedang jalan
 #   ./update-tenants.sh --dry-run                    # tampilkan rencana, tidak mengubah apa pun
@@ -15,7 +15,7 @@
 #
 set -euo pipefail
 
-BASE_DIR="${BASE_DIR:-/home/made-vps}"
+BASE_DIR="${BASE_DIR:-/root/made-deployment}"
 TENANTS_DIR="$BASE_DIR/tenants"
 BACKUP_DIR="${BACKUP_DIR:-$BASE_DIR/backups}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-5}"       # backup terakhir yang disimpan per tenant

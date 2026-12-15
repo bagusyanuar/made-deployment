@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # create-tenant.sh: buat 1 tenant baru (db + app) di VPS, lalu daftarkan ke shared-nginx.
-# Dijalankan DI VPS, dari /home/made-vps (atau set BASE_DIR).
+# Dijalankan DI VPS, dari /root/made-deployment (atau set BASE_DIR).
 #
 #   ./create-tenant.sh madeprinting tenant-b     -> tenant-b.madeprinting.com
 #   ./create-tenant.sh cashpro maxis             -> maxis.cashpro.com (tenant: cashpro-maxis)
@@ -10,7 +10,7 @@
 #
 set -euo pipefail
 
-BASE_DIR="${BASE_DIR:-/home/made-vps}"
+BASE_DIR="${BASE_DIR:-/root/made-deployment}"
 TENANTS_DIR="$BASE_DIR/tenants"
 NGINX_DIR="$BASE_DIR/shared-nginx"
 TEMPLATE_DIR="$TENANTS_DIR/_template"

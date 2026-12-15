@@ -267,6 +267,8 @@ echo 'HEALTHCHECK_URL=https://hc-ping.com/<uuid>' >> /root/made-deployment/backu
 Script ping `/start`, sukses, atau `/fail`. Tidak ada ping dalam 1 hari = email masuk.
 
 ### E2. Backup secret terenkripsi
+Status: **belum diaktifkan**. Rencana dan checklist lengkap: [planning/backup-secrets.md](planning/backup-secrets.md).
+
 Dump DB tidak berisi `.env` (password DB, `JWT_SECRET`) dan cert Cloudflare. Kalau VPS hilang, itu yang sulit dibuat ulang.
 ```bash
 ( umask 077; openssl rand -base64 32 > /root/.backup-passphrase )

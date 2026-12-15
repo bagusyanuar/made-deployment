@@ -8,6 +8,10 @@ tenants/*/.logs/
 .env
 *.env
 
+# Dump database (data pelanggan), dibuat backup-gdrive.sh dan update-tenants.sh di server
+backups/
+backup.env
+
 # OS files
 .DS_Store
 Thumbs.db

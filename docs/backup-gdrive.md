@@ -330,7 +330,7 @@ Catat angkanya (cukup di sini atau di catatan pribadi) supaya tren terlihat.
 | Kehilangan data 24 jam tidak bisa diterima, atau DB > 20 GB | | Opsi 5 |
 
 ### Opsi penanganan (dari yang paling murah)
-1. **Retensi bertingkat**: 7 harian + 4 mingguan + 6 bulanan, bukan 30 harian. Pemakaian Drive turun sekitar 3x.
+1. **Retensi bertingkat**: 7 harian + 4 mingguan + 6 bulanan, bukan 30 harian. 17 file menggantikan 30 file, jadi pemakaian Drive turun sekitar 1.8x saja (bukan drastis). Penghematan besar baru dari dedup (restic, opsi di planning).
    Perlu ubah logika retensi di `backup-gdrive.sh`.
 2. **`pg_dump -Fc`** (format custom): lebih kecil dan bisa `pg_restore -j N` (restore paralel). Restore jadi `pg_restore`, bukan `psql`.
 3. **Storage lebih besar atau murah**: Google One 100 GB, atau Backblaze B2 / Cloudflare R2. rclone mendukungnya, cukup remote baru dan ubah `RCLONE_REMOTE`.

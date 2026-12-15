@@ -1,24 +1,20 @@
-# Environment Secrets
+# Secret & sertifikat: jangan masuk git
+shared-nginx/cert/**/*.pem
+shared-nginx/cert/**/*.key
+shared-nginx/.env
+tenants/*/.env
+tenants/*/env/backend/.env
+tenants/*/.logs/
 .env
 *.env
-env/backend/.env
-env/frontend/.env
-
-# SSL Certificates
-nginx/cert/*.pem
-nginx/cert/*.key
-nginx/cert/*.crt
 
 # OS files
 .DS_Store
 Thumbs.db
 
-# Docker & Logs
+# Logs & temp
 .docker/
 *.log
 .logs/
-
-# Temp
 tmp/
 temp/
-

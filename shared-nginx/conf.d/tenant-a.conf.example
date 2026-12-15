@@ -1,0 +1,12 @@
+# Tenant baru = copy file ini, ganti server_name dan alias backend (harus sama dengan
+# ${TENANT_NAME}-app di tenants/<tenant>/.env).
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name tenant-a.madeprinting.com;
+
+    include /etc/nginx/snippets/ssl-madeprinting.conf;
+
+    set $tenant_app tenant-a-app;
+    include /etc/nginx/snippets/tenant-locations.conf;
+}

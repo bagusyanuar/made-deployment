@@ -1,0 +1,55 @@
+# Shared layer: 1 nginx + 1 frontend untuk SEMUA tenant.
+# Jalankan SEKALI per VPS:  docker compose up -d
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: shared-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d:ro
+      - ./snippets:/etc/nginx/snippets:ro
+      - ./cert:/etc/nginx/cert:ro
+    networks:
+      - proxy-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 1 frontend (React SPA) dipakai semua tenant.
+  # VITE_API_URL relatif -> browser memanggil /api/v1 di domain tenant yang sedang dibuka,
+  # lalu shared-nginx meneruskan /api/ ke backend tenant yang sesuai.
+  frontend:
+    image: ghcr.io/bagusyanuar/erp-digital-printing:${FRONTEND_TAG:-latest}
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      VITE_API_URL: /api/v1
+    networks:
+      proxy-network:
+        aliases:
+          - shared-frontend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy-network:
+    name: proxy-network
+    driver: bridge

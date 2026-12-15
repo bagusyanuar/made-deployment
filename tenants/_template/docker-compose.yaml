@@ -1,0 +1,85 @@
+# 1 tenant = 2 container (db + app). Frontend & nginx ada di shared-nginx/.
+# Nama project diambil dari COMPOSE_PROJECT_NAME di .env -> volume jadi `tenant-a_postgres_data`.
+# JANGAN pakai `docker compose down -v` (menghapus data DB tenant).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "max_connections=50"
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    # Tanpa `ports:`. Akses DBeaver via SSH tunnel / `docker compose exec db psql`.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      # $$ = di-evaluasi di DALAM container db (variabel POSTGRES_*, bukan DB_*)
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
+        reservations:
+          cpus: '0.10'
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    image: ghcr.io/bagusyanuar/erp-digital-printing-be:${BACKEND_TAG:-latest}
+    restart: unless-stopped
+    pull_policy: always
+    env_file: env/backend/.env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./.logs:/app/.logs
+      - ./configs:/app/configs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      internal:
+      proxy-network:
+        aliases:
+          - ${TENANT_NAME}-app   # dipakai nginx: set $tenant_app tenant-a-app;
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
+        reservations:
+          cpus: '0.15'
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  internal:
+    driver: bridge
+  proxy-network:
+    external: true
+
+volumes:
+  postgres_data:

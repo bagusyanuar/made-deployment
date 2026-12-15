@@ -1,90 +1,136 @@
-# Made Printing - Production Deployment
+# Made Printing: Production Deployment (Multi-Tenant, 1 Tenant = 1 Stack)
 
-Struktur deployment production untuk aplikasi **Made Printing** menggunakan Docker Compose, Nginx Reverse Proxy, PostgreSQL, dan container image dari GitHub Container Registry (GHCR).
-
----
-
-## 📁 Struktur Direktori
+Deployment production untuk aplikasi ERP Digital Printing. Satu VPS menjalankan banyak tenant. Setiap tenant
+punya backend dan database sendiri, sedangkan nginx dan frontend dipakai bersama.
 
 ```text
-made-deployment/
-├── configs/
-│   └── rbac_model.conf        # Casbin RBAC model untuk backend Go
-├── env/
-│   ├── backend/
-│   │   ├── .env.example       # Template env backend
-│   │   └── .env               # Secrets env backend (di-ignore git)
-│   └── frontend/
-│       ├── .env.example       # Template env frontend
-│       └── .env               # Secrets env frontend (di-ignore git)
-├── nginx/
-│   ├── cert/                  # Sertifikat SSL Cloudflare Origin CA (*.madeprinting.com)
-│   └── default.conf           # Nginx reverse proxy configuration
-├── deploy.sh                  # Script rsync & deploy otomatis ke VPS
-├── docker-compose.yaml        # Orkestrasi Docker container (DB, App, Frontend, Nginx)
-├── migrate.sh                 # Helper menjalankan database migration
-├── seed.sh                    # Helper menjalankan database seeder
-└── README.md
+Internet ── Cloudflare ── shared-nginx (80/443, cert wildcard per domain)
+                              ├── /          ──► shared-frontend (1 container, semua tenant)
+                              ├── pos.madeprinting.com /api/    ──► made-app ──► made-db            (tenant utama)
+                              ├── tenant-b.madeprinting.com /api/ ──► tenant-b-app ──► tenant-b-db
+                              └── <sub>.cashpro.com /api/       ──► cashpro-<sub>-app ──► cashpro-<sub>-db
 ```
+
+- **Shared (1x per VPS):** `shared-nginx` (`nginx:alpine`) dan `frontend` (`ghcr.io/bagusyanuar/erp-digital-printing`).
+- **Per tenant (2 container):** `app` (`ghcr.io/bagusyanuar/erp-digital-printing-be`) dan `db` (`postgres:16-alpine`) dengan volume sendiri.
+- Frontend memakai `VITE_API_URL=/api/v1` (relatif), jadi 1 image melayani semua tenant dan request selalu same-origin.
+
+Perencanaan, alasan desain, dan estimasi kapasitas: [docs/planning/isolated-tenant-stack.md](docs/planning/isolated-tenant-stack.md).
+Migrasi tenant utama dari stack lama: [docs/migration-main-tenant.md](docs/migration-main-tenant.md).
 
 ---
 
-## 🏷️ Tag Image GHCR
+## Struktur
 
-Di `docker-compose.yaml`:
-- **Backend**: `ghcr.io/bagusyanuar/erp-digital-printing-be:${BACKEND_TAG:-latest}`
-- **Frontend**: `ghcr.io/bagusyanuar/erp-digital-printing:${FRONTEND_TAG:-latest}`
+Repo ini (di laptop):
 
-Secara default akan menarik tag `:latest`. Jika sewaktu-waktu ingin mengunci versi rilis tertentu (misal: `v3.0.0`) atau melakukan rollback:
-Cukup tentukan `BACKEND_TAG=v3.0.0` di file `.env` root atau saat menjalankan compose:
-```bash
-BACKEND_TAG=v3.0.0 docker compose pull && docker compose up -d
+```text
+.
+├── deploy.sh               # laptop -> VPS: kirim layer shared, pull frontend, reload nginx
+├── create-tenant.sh        # VPS: buat tenant baru
+├── update-tenants.sh       # VPS: update backend semua/sebagian tenant
+├── migrate-main-tenant.sh  # VPS, sekali: pindahkan tenant utama dari stack lama (prepare/cutover/rollback)
+├── shared-nginx/
+│   ├── docker-compose.yaml # nginx + frontend shared
+│   ├── conf.d/
+│   │   ├── 00-common.conf          # resolver Docker, redirect 80->443, default 444
+│   │   ├── madeprinting-main.conf  # tenant utama: pos. + api.
+│   │   ├── cashpro.conf            # wildcard *.cashpro.com (semua tenant cashpro)
+│   │   └── tenant-a.conf.example   # contoh conf per tenant
+│   ├── snippets/                   # ssl-<domain>.conf, tenant-locations.conf (routing bersama)
+│   └── cert/<domain>/{fullchain,privkey}.pem   # TIDAK masuk git
+├── tenants/
+│   └── _template/          # dasar tenant baru (compose, env template, migrate.sh, seed.sh)
+└── docs/
 ```
+
+Di VPS (`/home/made-vps/`): sama seperti di atas, ditambah `tenants/<nama>/` (dibuat `create-tenant.sh`,
+berisi `.env`, `env/backend/.env`, `.logs/`) dan `backups/<nama>/` (dump DB dari `update-tenants.sh`).
 
 ---
 
-## 🚀 Panduan Deployment
+## Setup awal VPS (sekali)
 
-### 1. Persiapan Environment
-Salin template env dan sesuaikan nilainya:
-```bash
-cp env/backend/.env.example env/backend/.env
-cp env/frontend/.env.example env/frontend/.env
-```
-Sesuaikan password database, JWT secret, dan CORS origin di `env/backend/.env`.
-
-### 2. Login ke GHCR di VPS (Cukup Sekali)
-Pastikan server VPS (`made-vps`) sudah login ke GitHub Packages:
-```bash
-echo $CR_PAT | docker login ghcr.io -u bagusyanuar --password-stdin
-```
-
-### 3. Deploy
-Jalankan script deploy:
-```bash
-chmod +x deploy.sh migrate.sh seed.sh
-./deploy.sh
-```
+1. Install Docker + Compose plugin. Login GHCR:
+   ```bash
+   echo $CR_PAT | docker login ghcr.io -u bagusyanuar --password-stdin
+   ```
+2. Cloudflare, per domain (`madeprinting.com`, `cashpro.com`): SSL/TLS mode **Full (strict)**, buat Origin CA
+   wildcard (`domain` + `*.domain`), simpan di `shared-nginx/cert/<domain>/` di laptop. DNS: record `*` (proxied) ke IP VPS.
+   Wildcard hanya mencakup 1 level subdomain (`maxis.cashpro.com`, bukan `a.b.cashpro.com`).
+3. Lengkapi daftar `set_real_ip_from` Cloudflare di `shared-nginx/conf.d/00-common.conf`
+   (range di https://www.cloudflare.com/ips-v4 dan ips-v6) supaya IP client asli terbaca.
+4. Dari laptop: `./deploy.sh` (kirim semua + jalankan `shared-nginx`).
+   **Server yang sudah menjalankan stack lama:** jangan langsung; ikuti [docs/migration-main-tenant.md](docs/migration-main-tenant.md) (`./deploy.sh --no-restart` dulu).
+   Variabel: `SSH_ALIAS` (default `made-vps`), `SERVER_PATH` (default `/home/made-vps`).
 
 ---
 
-## 🛠️ Maintenance & Database
+## Operasional harian
 
-### Migrasi Database
+### Deploy layer shared (laptop)
 ```bash
-# Jalankan langsung di server VPS:
-./migrate.sh
+./deploy.sh --dry-run            # lihat apa yang akan dikirim
+./deploy.sh                      # kirim + pull frontend + nginx -t + reload
+FRONTEND_TAG=v1.4.0 ./deploy.sh  # pin versi frontend (disimpan di shared-nginx/.env di server)
+```
+`deploy.sh` **tidak pernah menyentuh `tenants/<nama>/`**. `conf.d/` di-sync tanpa `--delete` karena conf per tenant
+hanya ada di server (backup folder itu).
+
+### Tambah tenant (VPS)
+```bash
+./create-tenant.sh cashpro maxis           # maxis.cashpro.com  (tenant: cashpro-maxis, tanpa edit nginx)
+./create-tenant.sh madeprinting tenant-b   # tenant-b.madeprinting.com (+ conf nginx + reload)
+./create-tenant.sh cashpro maxis --files-only   # hanya generate file
+```
+Script: validasi nama, generate password DB dan JWT unik, `up -d`, migrate, seed, reload nginx (domain non-wildcard),
+smoke test. Setelahnya: pastikan DNS ada, lalu **ganti password admin default dari seeder**.
+Konvensi: tenant domain cashpro WAJIB berprefix `cashpro-` (pola nginx wildcard memetakan `<sub>.cashpro.com` ke alias `cashpro-<sub>-app`).
+
+### Update backend tenant (VPS)
+```bash
+./update-tenants.sh --list
+./update-tenants.sh --dry-run --tag v1.4.0
+./update-tenants.sh --canary cashpro-maxis --tag v1.4.0     # 1 tenant dulu, tanya sebelum lanjut (pakai ssh -t)
+./update-tenants.sh --only made --tag v1.3.2                # rollback 1 tenant
+```
+Per tenant: backup `pg_dump` (5 terakhir di `backups/<tenant>/`), pull `app`, recreate `app` saja (`db` tidak disentuh),
+migrate, cek sehat. Berhenti di tenant pertama yang gagal kecuali `--keep-going`.
+
+### Migrasi / seed manual per tenant
+```bash
+cd tenants/<nama> && ./migrate.sh
+cd tenants/<nama> && ./seed.sh
 ```
 
-### Database Seeder
-```bash
-./seed.sh
+### Akses database (DBeaver)
+Port Postgres tidak dipublikasikan. Untuk akses sementara, buat `tenants/<nama>/docker-compose.override.yaml`:
+```yaml
+services:
+  db:
+    ports:
+      - "127.0.0.1:5433:5432"   # port host unik per tenant
 ```
+lalu `docker compose up -d db` dan buka SSH tunnel: `ssh -L 5433:127.0.0.1:5433 made-vps`.
+Hapus override setelah selesai.
 
-### Cek Logs
-```bash
-docker compose logs -f app
-docker compose logs -f frontend
-docker compose logs -f nginx
-```
+---
 
+## Aturan penting
+
+- **Jangan** `docker compose down -v` di folder tenant: menghapus data DB tenant.
+- Secret (`.env`, `env/backend/.env`, cert) tidak masuk git dan hanya ada di server / `shared-nginx/cert` lokal. Masukkan ke backup aman.
+- Backup `pg_dump` dari `update-tenants.sh` ada di disk VPS yang sama. Siapkan salinan off-site (cron + R2/S3).
+- Satu `JWT_SECRET` dan password DB per tenant. Jangan copy antar tenant.
+- Domain baru = zona Cloudflare baru + cert wildcard baru + `snippets/ssl-<domain>.conf` + conf nginx, lalu tambah entri domain di `create-tenant.sh`.
+- Subdomain `pos`, `api`, `api-made`, `www`, dll. dicadangkan (ditolak `create-tenant.sh`).
+
+## Troubleshooting singkat
+
+| Gejala | Cek |
+|---|---|
+| 502 di `/api/` | `docker ps` (app tenant jalan?), alias `${TENANT_NAME}-app` sama dengan `$tenant_app` di conf nginx |
+| 444 / koneksi putus | host tidak terdaftar di conf nginx manapun |
+| nginx gagal reload | `docker exec shared-nginx nginx -t`; nginx lama tetap melayani sampai config valid |
+| app tidak start setelah `up` | `docker compose logs db app`; healthcheck db memakai `POSTGRES_USER`/`POSTGRES_DB` |
+| User terlempar login | cookie refresh host-only per subdomain; cek `APP_CORS_ALLOWED_ORIGINS` dan domain yang dibuka |

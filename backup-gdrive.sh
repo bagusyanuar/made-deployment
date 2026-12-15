@@ -136,7 +136,8 @@ fi
 # Retensi di Drive. Hanya jalan kalau semua sukses, supaya backup lama tidak terhapus saat yang baru gagal.
 if [[ ${#FAILED[@]} -eq 0 ]]; then
   info "Hapus file di Drive yang lebih tua dari ${REMOTE_KEEP_DAYS} hari"
-  rclone delete "$RCLONE_REMOTE:$REMOTE_DIR" --min-age "${REMOTE_KEEP_DAYS}d" --rmdirs || echo "    retensi Drive gagal (diabaikan)"
+  rclone delete "$RCLONE_REMOTE:$REMOTE_DIR" --min-age "${REMOTE_KEEP_DAYS}d" || echo "    retensi Drive gagal (diabaikan)"
+  rclone rmdirs "$RCLONE_REMOTE:$REMOTE_DIR" --leave-root >/dev/null 2>&1 || true   # hanya folder yang sudah kosong
 fi
 
 if [[ ${#FAILED[@]} -gt 0 ]]; then

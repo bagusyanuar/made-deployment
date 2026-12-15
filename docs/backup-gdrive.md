@@ -309,7 +309,7 @@ naik kurang lebih sebanding dengan ukuran DB. Perkiraan kasar (tergantung isi da
 | 5 GB | ~800 MB | ~10 menit | ~24 GB |
 | 20 GB | ~3 GB | 30-60 menit | ~90 GB |
 
-Container `db` dibatasi 0.5 CPU, jadi dump ikut melambat. Restore dari SQL biasa jauh lebih lambat daripada dumpnya.
+Container `db` dibatasi 0.5 CPU, jadi dump ikut melambat. Ambang beban CPU/RAM server: [README, Pantau kapasitas VPS](../README.md). Restore dari SQL biasa jauh lebih lambat daripada dumpnya.
 
 ### Cek bulanan (5 menit)
 ```bash

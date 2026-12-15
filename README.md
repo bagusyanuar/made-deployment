@@ -116,6 +116,31 @@ services:
 lalu `docker compose up -d db` dan buka SSH tunnel: `ssh -L 5433:127.0.0.1:5433 vps-hostinger`.
 Hapus override setelah selesai.
 
+### Pantau kapasitas VPS (bulanan, dan tiap tambah tenant)
+Spek: 4 vCPU, 16 GB RAM, 200 GB NVMe (Hostinger KVM 4). Estimasi di [planning](docs/planning/isolated-tenant-stack.md):
+nyaman **8-10 tenant**, batas atas 12-15. Bottleneck pertama adalah **CPU**, bukan RAM atau disk. Ukur di **jam sibuk toko**
+(09:00-17:00 WIB = 02:00-10:00 UTC), bukan malam hari:
+```bash
+uptime                                   # load average 1/5/15 menit (bandingkan dengan 4 core)
+docker stats --no-stream                 # CPU% per container (100% = 1 core; limit app/db 0.5 core = 50%)
+free -h && df -h /                       # RAM tersedia dan disk
+ls -d tenants/*/ | grep -vc _template    # jumlah tenant
+```
+
+| Metrik | Aman | Waspada | Tindakan |
+|---|---|---|---|
+| Load average 5 menit (4 core) | < 2.0 | 2.0 - 3.0 | > 3.0 terus-menerus: pindahkan tenant terberat ke VPS baru atau upgrade paket |
+| CPU container `app`/`db` per tenant | < 30% | 30 - 50% | Terus mendekati 50% = kena limit (melambat). Naikkan limit di compose tenant itu atau pindahkan |
+| RAM tersedia (`available`) | > 6 GB | 4 - 6 GB | < 4 GB: cek tenant yang boros, pertimbangkan VPS baru |
+| Disk terpakai | < 60% | 60 - 80% | > 80%: bersihkan image lama (`docker image prune`), cek `backups/` dan log |
+| Jumlah tenant aktif | <= 8 | 9 - 10 | >= 10: siapkan VPS kedua sebelum tenant berikutnya masuk |
+
+Satu pembacaan buruk bukan alasan pindah; yang dicari adalah **tren** beberapa hari di jam sibuk. Keluhan "lambat" dari satu tenant
+sementara tenant lain normal biasanya masalah query/aplikasi atau limit container tenant itu, bukan VPS penuh.
+Pindah tenant ke VPS baru: salin foldernya (`tenants/<nama>/`) + restore dump DB (lihat [docs/backup-gdrive.md](docs/backup-gdrive.md) bagian D) + tambah conf nginx.
+Satu VPS = satu titik gagal untuk semua tenant; pastikan backup off-site jalan dan restore pernah diuji.
+Ambang ukuran dan waktu backup: [docs/backup-gdrive.md](docs/backup-gdrive.md) bagian F.
+
 ---
 
 ## Aturan penting

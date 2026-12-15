@@ -91,7 +91,30 @@ Build dan push image tetap jalan normal (itu job terpisah). Yang perlu diputuska
 Hal yang perlu dicek di GitHub (Settings -> Secrets and variables -> Actions) pada kedua repo: nilai `PROD_SERVER_HOST`, `PROD_SERVER_USER`, `PROD_APP_PATH`, dan apakah `PROD_SSH_PRIVATE_KEY` masih memberi akses ke server lama.
 Status: **belum diubah**, belum diputuskan.
 
-## 5. Checklist sebelum merilis versi baru
+## 5. Catatan teknis di repo BE (belum diperbaiki)
+
+Ditemukan 2026-12-15 saat membaca kode BE. Keduanya aman pada trafik rendah dan baru terasa saat beban atau data membesar.
+
+### 5.1 Pool koneksi DB lebih besar dari batas Postgres
+- `internal/shared/database/database.go` (baris 40-42): `SetMaxIdleConns(10)`, `SetMaxOpenConns(100)`, `SetConnMaxLifetime(1 jam)`.
+- `tenants/_template/docker-compose.yaml` membatasi Postgres di `max_connections=50`.
+- Risiko: saat banyak request bersamaan atau laporan berat, app bisa mencoba membuka lebih dari 50 koneksi dan Postgres menolak
+  (`FATAL: sorry, too many clients already`), terlihat sebagai error 500 sesaat. Selain itu 10 koneksi idle per tenant selalu terbuka.
+- Perbaikan (pilih satu atau gabungkan):
+  1. Di repo BE: turunkan `SetMaxOpenConns` ke 20-25 dan ambil nilainya dari env (mis. `DB_MAX_OPEN_CONNS`), supaya bisa diatur per tenant tanpa build ulang.
+  2. Di repo ini: naikkan `max_connections` di template tenant. Tiap koneksi aktif memakan beberapa MB dari batas memori `db` 512 MB, jadi naikkan bertahap dan pantau `docker stats`.
+- Tenant yang sudah ada tidak berubah otomatis; compose tenant disalin dari template saat `create-tenant.sh`, jadi tenant lama perlu diedit manual.
+
+### 5.2 Export/laporan Excel memakai banyak memori
+- Modul `report` (dan `cashflow`, `expense`) memakai `github.com/xuri/excelize/v2`, yang menyusun seluruh workbook di memori.
+- Container `app` dibatasi 512 MB. Export dengan puluhan sampai ratusan ribu baris bisa menembus batas itu dan container di-kill lalu restart otomatis oleh Docker.
+  Karena limit per container, hanya tenant itu yang terdampak, tenant lain tidak.
+- Query laporan juga memakai CPU `db` (limit 0.5 core) dan makin lambat seiring data tumbuh (perkiraan 1000 pesanan/hari = 365 ribu pesanan/tahun/tenant).
+- Mitigasi: batasi rentang tanggal per export, gunakan streaming writer excelize (`StreamWriter`) untuk laporan besar, pastikan kolom filter laporan punya index, dan naikkan limit memori tenant yang membutuhkan.
+- Cara ukur sebelum tenant ke-5: jalankan export/laporan terbesar di tenant dengan data terbanyak pada jam sepi sambil memantau `docker stats`
+  (memori `app`, CPU `db`). Kalau memori `app` mendekati 400 MB, naikkan limit atau batasi rentang.
+
+## 6. Checklist sebelum merilis versi baru
 
 - [ ] Di repo FE/BE: perubahan sudah di-merge ke `main`, tag dibuat lewat script rilis.
 - [ ] Workflow GitHub Actions sukses dan image `X.Y.Z` muncul di GHCR.

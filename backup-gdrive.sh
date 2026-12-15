@@ -11,7 +11,7 @@
 #   REMOTE_DIR=made-backups         # folder tujuan di Drive
 #   REMOTE_KEEP_DAYS=30             # hapus file di Drive yang lebih tua dari N hari
 #   LOCAL_KEEP=3                    # dump terbaru per tenant yang disimpan di VPS
-#   GPG_PASSFILE=/root/made-deployment/.backup-passphrase   # kalau diisi: secret (.env + cert) ikut di-backup, terenkripsi
+#   GPG_PASSFILE=/root/.backup-passphrase   # kalau diisi: secret (.env + cert) ikut di-backup, terenkripsi
 #   HEALTHCHECK_URL=https://hc-ping.com/<uuid>       # kalau diisi: ping sukses/gagal
 #
 set -euo pipefail

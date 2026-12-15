@@ -1,112 +1,157 @@
 # Backup Otomatis DB ke Google Drive
 
-Cron di VPS menjalankan [backup-gdrive.sh](../backup-gdrive.sh): `pg_dump` tiap tenant -> `.sql.gz` -> upload ke Google Drive
-lewat `rclone`. Opsional: secret (`.env`, cert) ikut di-backup, terenkripsi GPG.
+Cron di VPS menjalankan [backup-gdrive.sh](../backup-gdrive.sh) tiap hari: `pg_dump` setiap tenant, jadi `.sql.gz`, lalu
+upload ke Google Drive lewat `rclone`. Opsional: secret (`.env`, cert) ikut di-backup terenkripsi GPG.
 
-Hasil di Drive:
-```text
-made-backups/
-├── made/            made-20261215-020000.sql.gz ...
-├── cashpro-maxis/   ...
-└── secrets/         secrets-20261215-020000.tar.gz.gpg   (opsional)
-```
-Retensi: lokal VPS 3 file terbaru per tenant (`backups/gdrive/`), Drive 30 hari. Keduanya bisa diubah di `backup.env`.
+## Ringkasan
+
+| Hal | Nilai |
+|---|---|
+| Server | `vps-hostinger` (alias SSH), folder `/root/made-deployment`, login `root` |
+| Zona waktu server | **UTC** (WIB = UTC + 7) |
+| Jadwal | `15 19 * * *` = 19:15 UTC = **02:15 WIB** (toko tutup jam 01:00 WIB) |
+| Script | `/root/made-deployment/backup-gdrive.sh` |
+| Konfigurasi | `/root/made-deployment/backup.env` (tidak masuk git, `chmod 600`) |
+| Log | `/root/logs/backup-gdrive.log` |
+| Remote rclone | `gdrive`, scope `drive.file`, OAuth client milik sendiri |
+| Folder Drive | `My Drive/made-backups/<tenant>/<tenant>-YYYYMMDD-HHMMSS.sql.gz` |
+
+### Cara kerja
+1. Untuk tiap folder `tenants/<nama>/` (kecuali `_template`): `docker compose exec -T db pg_dump | gzip` ke
+   `backups/gdrive/<nama>/<nama>-<waktu>.sql.gz`. Dump dicek tidak kosong dan lolos `gzip -t`.
+2. Upload ke `gdrive:made-backups/<nama>/`.
+3. Retensi lokal: simpan `LOCAL_KEEP` (3) dump terbaru per tenant.
+4. Retensi Drive: hapus file lebih tua dari `REMOTE_KEEP_DAYS` (30 hari), **hanya kalau semua tenant sukses** hari itu.
+5. Satu tenant gagal tidak menghentikan tenant lain. Script tetap keluar dengan status error di akhir.
+
+Backup **disimpan di dua tempat**: salinan lokal di server (3 terbaru, untuk restore cepat) dan salinan off-site di Drive
+(30 hari). Folder `backups/<tenant>/` (tanpa `gdrive`) adalah backup pra-update milik `update-tenants.sh`, terpisah dari ini.
 
 ---
 
-## A. Di laptop (sekali)
+## A. Setup Google Cloud (sekali, dari browser)
 
-### A1. Buat OAuth client sendiri di Google Cloud (disarankan)
-Client bawaan rclone dipakai bersama semua orang: lambat dan sering kena rate limit.
+Pakai akun Google yang sama dengan Drive tujuan backup. Client bawaan rclone dipakai bersama banyak orang dan sering kena
+rate limit, jadi buat OAuth client sendiri.
 
-1. https://console.cloud.google.com -> buat project baru (mis. `made-backup`).
-2. **APIs & Services -> Library** -> cari **Google Drive API** -> Enable.
-3. **APIs & Services -> OAuth consent screen** (Google Auth Platform):
-   - User type **External**, isi nama app + email.
-   - Scope: tambah `.../auth/drive` (atau `drive.file` kalau mau akses terbatas, lihat catatan di bawah).
-   - **Publish app -> In production.** WAJIB. Kalau dibiarkan status *Testing*, refresh token **kedaluwarsa 7 hari** dan backup
-     mendadak berhenti. Untuk pemakaian pribadi tidak perlu verifikasi Google; cukup klik "Advanced -> Go to app" saat login.
-4. **Credentials -> Create Credentials -> OAuth client ID** -> type **Desktop app**. Simpan **Client ID** dan **Client secret**.
+### A1. Project dan API
+1. https://console.cloud.google.com -> project selector -> **New Project** -> nama `made-backup` -> **Create**. Pastikan project terpilih.
+2. Menu ☰ -> **APIs & Services -> Library** -> cari **Google Drive API** -> **Enable**.
 
-> Catatan scope: `drive.file` hanya melihat file yang dibuat rclone sendiri. Cukup untuk backup dan paling aman kalau token bocor.
-> Dengan `drive.file`, rclone tidak bisa melihat folder `made-backups` yang kamu buat manual di web, jadi biarkan rclone yang membuatnya.
+### A2. Branding (Google Auth Platform)
+Menu ☰ -> **APIs & Services -> OAuth consent screen** (halamannya bernama *Google Auth Platform*). Kalau tidak ada tombol
+**Get started**, konfigurasi dasar sudah otomatis dibuat; lanjut ke menu sidebar.
 
-### A2. Pasang rclone dan ambil token
+Sidebar **Branding**, isi:
+- *App name*: `made-backup`
+- *User support email*: emailmu
+- *Application home page*: `https://pos.madeprinting.com`
+- *Application privacy policy link*: `https://pos.madeprinting.com/privacy` (halaman tidak harus ada; tidak dicek untuk app tanpa verifikasi)
+- *Authorized domains* -> **Add domain**: `madeprinting.com` (domain homepage harus terdaftar di sini)
+- *Developer contact information*: emailmu
+
+Klik **Save**. Tanpa homepage dan privacy policy, tombol **Publish app** tetap abu-abu dengan tooltip
+"Valid app name, support email, homepage url, and privacy policy url are required...".
+
+### A3. Scope
+Sidebar **Data Access** -> **Add or remove scopes** -> cari `drive.file` (`.../auth/drive.file`, "only the specific Google Drive files
+you use with this app") -> centang -> **Update** -> **Save**. Kalau sudah tercentang di tabel, tidak perlu "Add to table".
+
+### A4. Publish ke production (jangan dilewati)
+Sidebar **Audience** (User type harus **External**; "Make internal" abu-abu karena bukan Workspace, memang begitu) ->
+**Publish app** -> **Confirm** -> status **In production**.
+
+Kalau dibiarkan *Testing*, refresh token **kedaluwarsa 7 hari** dan backup berhenti diam-diam. Lakukan ini **sebelum**
+membuat token (A6). Token yang terbit saat Testing tetap kedaluwarsa dan harus dibuat ulang.
+Scope `drive.file` tidak butuh verifikasi Google.
+
+### A5. OAuth client
+Sidebar **Clients** -> **Create client** -> *Application type* **Desktop app**, nama `rclone-vps` (checkbox "AI-powered agent" biarkan
+kosong) -> **Create**. Salin **Client ID** dan **Client secret** ke password manager (atau **Download JSON**).
+Jangan taruh di chat, git, atau docs.
+
+### A6. Ambil token (di laptop)
 ```bash
 brew install rclone
-rclone authorize "drive" "<CLIENT_ID>" "<CLIENT_SECRET>" --drive-scope drive.file
+ export GCID='<CLIENT_ID>'
+ export GCSECRET='<CLIENT_SECRET>'
+rclone authorize "drive" "$GCID" "$GCSECRET" --drive-scope drive.file
+unset GCID GCSECRET
 ```
-Browser terbuka, login dengan akun Google yang akan menampung backup, izinkan. Terminal menampilkan blok:
+Browser terbuka, pilih akun Google tujuan, klik **Allow** (kalau muncul "Google hasn't verified this app": **Advanced ->
+Go to made-backup (unsafe)**; aman, itu app milikmu). Halaman "Success!" muncul. Di terminal keluar satu baris JSON di antara
+`Paste the following into your remote machine --->` dan `<---End paste`:
 ```text
-Paste the following into your remote machine --->
 {"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}
-<---End paste
 ```
-Salin seluruh JSON itu (satu baris). **Anggap ini password**: siapa pun yang memegangnya bisa akses Drive (sebatas scope).
+Salin **seluruh JSON** dari `{` sampai `}` (bukan hanya `access_token`). Anggap ini password. `refresh_token` yang membuat rclone
+bisa memperbarui akses otomatis.
 
 ---
 
-## B. Di VPS (sekali)
+## B. Setup di VPS (sekali)
 
 ### B1. Pasang rclone
 ```bash
 ssh vps-hostinger
-sudo -v && curl https://rclone.org/install.sh | sudo bash
+curl https://rclone.org/install.sh | bash
 rclone version
 ```
-Kalau tidak mau `curl | bash`: `sudo apt install rclone` (versi lebih tua, tapi cukup).
+(Sudah root, tanpa `sudo`. Alternatif: `apt install rclone`, versi lebih tua.)
 
 ### B2. Buat remote `gdrive`
 ```bash
 rclone config
 ```
-Jawab:
-```text
-n) New remote
-name> gdrive
-Storage> drive
-client_id> <CLIENT_ID>
-client_secret> <CLIENT_SECRET>
-scope> 3          # drive.file  (atau 1 = full access, sesuaikan dengan A1)
-service_account_file> (kosong, Enter)
-Edit advanced config> n
-Use auto config> n          # server tanpa browser
-config_token> <paste JSON dari A2>
-Configure this as a Shared Drive> n
-y) Yes this is OK
-```
-Tes:
-```bash
-rclone lsd gdrive:                         # tidak error
-echo test > /tmp/t.txt && rclone copy /tmp/t.txt gdrive:made-backups/_test/ && rclone ls gdrive:made-backups
-rclone purge gdrive:made-backups/_test && rm /tmp/t.txt
-```
-Config tersimpan di `~/.config/rclone/rclone.conf` milik user yang menjalankan perintah. Pastikan user ini **sama** dengan yang
-menjalankan cron (B5) dan yang boleh pakai docker. `chmod 600 ~/.config/rclone/rclone.conf`.
+| Prompt | Isi |
+|---|---|
+| `e/n/d/r/c/s/q>` | `n` |
+| `name>` | `gdrive` |
+| `Storage>` | `drive` |
+| `client_id>` | Client ID (**jangan dikosongkan**) |
+| `client_secret>` | Client secret |
+| `scope>` | `3` (*files created by rclone only* = `drive.file`) |
+| `service_account_file>` | Enter |
+| `Edit advanced config?` | `n` |
+| `Use web browser to automatically authenticate?` | `n` |
+| `config_token>` | tempel satu baris JSON dari A6 |
+| `Configure this as a Shared Drive?` | `n` |
+| `Keep this "gdrive" remote?` | `y`, lalu `q` untuk keluar |
 
-### B3. (Disarankan) Enkripsi dump di Drive
-Dump berisi data pelanggan. Akun Google yang diretas = data bocor. Bungkus remote dengan `crypt` supaya Drive hanya melihat file acak:
+**Verifikasi bahwa client_id terisi** (kalau kosong, rclone diam-diam memakai client bawaan dan token milikmu tidak cocok):
 ```bash
-rclone config
-n) New remote
-name> gdrive-crypt
-Storage> crypt
-remote> gdrive:made-backups-enc
-filename_encryption> 2 (standard)   directory_name_encryption> 1 (true)
-Password> g (generate, 128 bit)     Salt> g (generate)
+rclone config show gdrive | grep -E '^(type|client_id|scope)'
+# type = drive
+# client_id = ....apps.googleusercontent.com
+# scope = drive.file
 ```
-**Simpan kedua password itu di password manager (di luar VPS).** Hilang = backup tidak bisa dibuka. Cadangkan juga file config-nya:
-`rclone config file` lalu salin ke laptop. Kalau memakai ini, di langkah B4 isi `RCLONE_REMOTE=gdrive-crypt` dan `REMOTE_DIR=backups`
-(nama bebas, di dalam crypt). Dump tidak bisa dibaca lewat web Drive; restore lewat rclone dengan remote `gdrive-crypt:backups/...` (bagian D,
-ganti `gdrive:made-backups` jadi `gdrive-crypt:backups`).
+Kalau `client_id` tidak muncul: `rclone config` -> `d` hapus `gdrive` -> buat ulang dari awal.
 
-### B4. Kirim script dan buat konfigurasi
-Dari **laptop**:
+Tes upload:
 ```bash
-./deploy.sh --dry-run   # pastikan backup-gdrive.sh ada di daftar
-./deploy.sh --no-restart
+rclone lsd gdrive:                    # boleh kosong, tidak boleh error (drive.file hanya melihat file buatan rclone)
+echo test > /tmp/t.txt
+rclone copy /tmp/t.txt gdrive:made-backups/_test/
+rclone ls gdrive:made-backups         # harus tampil: 5 _test/t.txt
+rclone purge gdrive:made-backups/_test
+rm /tmp/t.txt
+chmod 600 ~/.config/rclone/rclone.conf
 ```
-Di **VPS**:
+Config rclone ada di `/root/.config/rclone/rclone.conf` (milik root; cron juga root, jadi cocok).
+
+### B3. Kirim script ke server
+Repo ini sudah di-clone di server (`/root/made-deployment`), jadi cukup:
+```bash
+# laptop
+git push
+# VPS
+cd /root/made-deployment && git pull --ff-only
+```
+Jangan pakai `./deploy.sh` untuk update script, karena `rsync` menimpa file langsung di folder git server dan membuat status kotor.
+Status kotor yang normal di server ini: `cashpro.conf` terhapus + `cashpro.conf.disabled` (cert cashpro belum ada),
+`tenants/made/` untracked. Jangan `git restore .` / `reset --hard` di sana.
+
+### B4. Konfigurasi
 ```bash
 cd /root/made-deployment
 cat > backup.env <<'EOF'
@@ -117,87 +162,154 @@ LOCAL_KEEP=3
 EOF
 chmod 600 backup.env
 ```
-(`backup.env` otomatis di-ignore git lewat pola `*.env`, dan tidak dikirim `deploy.sh`.)
+`backup.env` ter-ignore git (pola `*.env`). Opsi lain ada di komentar header `backup-gdrive.sh`.
 
-Opsional, backup secret terenkripsi (JWT, password DB, cert Cloudflare):
+### B5. Tes manual
 ```bash
-( umask 077; openssl rand -base64 32 > ~/.backup-passphrase )
-echo 'GPG_PASSFILE=/root/made-deployment/.backup-passphrase' >> backup.env
-sudo apt install -y gnupg      # kalau belum ada
-cat ~/.backup-passphrase       # SALIN ke password manager di laptop. Hilang = secret tidak bisa dibuka.
+./backup-gdrive.sh --dry-run          # harus: "Tenant: made" + "DRY-RUN: ..."
+./backup-gdrive.sh --only made        # 1 tenant
+./backup-gdrive.sh                    # semua tenant
+rclone ls gdrive:made-backups         # file muncul, ukuran > 0
 ```
+Output sukses:
+```text
+Backup made
+    dump: /root/made-deployment/backups/gdrive/made/made-20261215-140019.sql.gz (2.1M)
+    upload: gdrive:made-backups/made/
+Hapus file di Drive yang lebih tua dari 30 hari
+Selesai: 1 tenant
+```
+Tidak boleh ada baris `ERROR`. Cek juga di https://drive.google.com -> My Drive -> `made-backups`.
 
-### B5. Tes manual, lalu pasang cron
+### B6. Pasang cron
+Server pakai UTC. 02:15 WIB = 19:15 UTC.
 ```bash
-./backup-gdrive.sh --dry-run
-./backup-gdrive.sh --only made      # 1 tenant dulu
-./backup-gdrive.sh                  # semua
-rclone ls gdrive:made-backups       # file muncul
+mkdir -p /root/logs
+crontab -e          # pilih nano
 ```
-Cron (user yang sama dengan B2):
-```bash
-mkdir -p ~/logs
-crontab -e
-```
-Tambah:
+Tambah di paling bawah:
 ```cron
-# backup DB ke Google Drive, tiap hari 02:15 (waktu server)
-15 2 * * * /root/made-deployment/backup-gdrive.sh >> /root/made-deployment/logs/backup-gdrive.log 2>&1
+15 19 * * * /root/made-deployment/backup-gdrive.sh >> /root/logs/backup-gdrive.log 2>&1
 ```
-Cek timezone server: `timedatectl`. Rotasi log: `logrotate` atau cukup `: > ~/logs/backup-gdrive.log` tiap beberapa bulan.
+Simpan (nano: Ctrl+O, Enter, Ctrl+X), lalu `crontab -l` untuk memastikan.
 
-### B6. (Disarankan) Alarm kalau backup berhenti
-Cron gagal diam-diam. Buat check gratis di https://healthchecks.io (period 1 hari, grace 2 jam), lalu:
+Tes dengan environment mirip cron (PATH minimal) tanpa menunggu malam:
 ```bash
-echo 'HEALTHCHECK_URL=https://hc-ping.com/<uuid>' >> backup.env
+env -i HOME=/root PATH=/usr/bin:/bin /root/made-deployment/backup-gdrive.sh --dry-run
 ```
-Script ping `/start`, sukses, atau `/fail`. Tidak ada ping dalam 1 hari = kamu dapat email.
+Kalau `rclone` atau `docker` tidak ditemukan, tambah `PATH=/usr/local/bin:/usr/bin:/bin` di baris paling atas crontab.
+
+Timezone: cek dengan `timedatectl`. Mengubah timezone server tidak disarankan; cukup hitung jam cron dalam UTC.
+Nama file dan log memakai waktu server (UTC), jadi backup 02:15 WIB bertanggal hari sebelumnya.
 
 ---
 
-## C. Verifikasi berkala
+## C. Operasional harian
 
-- Tiap minggu: buka Drive, pastikan file hari ini ada dan ukurannya wajar (bukan 0 / drastis kecil).
-- **Tiap bulan, uji restore** (bagian D) ke DB sementara. Backup yang belum pernah di-restore belum bisa dipercaya.
+```bash
+# lihat hasil backup terakhir
+tail -20 /root/logs/backup-gdrive.log
+rclone ls gdrive:made-backups
+ls -lh /root/made-deployment/backups/gdrive/*/
+
+# jalankan manual
+cd /root/made-deployment
+./backup-gdrive.sh                 # semua tenant
+./backup-gdrive.sh --only made     # satu tenant
+./backup-gdrive.sh --dry-run
+```
+- Tenant baru dari `create-tenant.sh` otomatis ikut (script membaca semua `tenants/*/`).
+- Tiap minggu: pastikan file hari ini ada di Drive dan ukurannya wajar (bukan 0 atau turun drastis).
+- **Tiap bulan: uji restore** (bagian D) ke DB sementara. Backup yang belum pernah di-restore belum bisa dipercaya.
+- Rotasi log kalau membesar: `: > /root/logs/backup-gdrive.log`.
+
+---
 
 ## D. Restore
 
-Ambil dump dari Drive ke VPS:
+Ambil dump:
 ```bash
 rclone ls gdrive:made-backups/made
-rclone copy gdrive:made-backups/made/made-20261215-021500.sql.gz /tmp/restore/
+mkdir -p /tmp/restore
+rclone copy gdrive:made-backups/made/made-20261215-140019.sql.gz /tmp/restore/
 ```
-Uji ke DB sementara (aman, tidak menyentuh tenant):
+(Salinan terbaru juga ada di `/root/made-deployment/backups/gdrive/made/`.)
+
+**Uji ke DB sementara** (aman, tidak menyentuh tenant):
 ```bash
 docker run -d --name pgtest -e POSTGRES_PASSWORD=x postgres:16-alpine
 sleep 5
-zcat /tmp/restore/made-20261215-021500.sql.gz | docker exec -i pgtest psql -U postgres -v ON_ERROR_STOP=1 -q
-docker exec pgtest psql -U postgres -c '\dt'    # tabel muncul? (dump tanpa CREATE DATABASE, masuk ke DB postgres)
+zcat /tmp/restore/made-20261215-140019.sql.gz | docker exec -i pgtest psql -U postgres -v ON_ERROR_STOP=1 -q
+docker exec pgtest psql -U postgres -c '\dt'      # tabel muncul?
 docker rm -f pgtest
 ```
-Restore **sungguhan** ke tenant (menimpa data! hentikan `app` dulu, dan backup kondisi sekarang lebih dulu):
+
+**Restore sungguhan ke tenant** (MENIMPA data; hentikan `app` dulu dan backup kondisi sekarang lebih dulu):
 ```bash
 cd /root/made-deployment/tenants/made
+./../../backup-gdrive.sh --only made                # snapshot kondisi sekarang
 docker compose stop app
 set -a; . ./.env; set +a
 docker compose exec -T db psql -U "$DB_USER" -d postgres -c "DROP DATABASE \"$DB_NAME\" WITH (FORCE);" -c "CREATE DATABASE \"$DB_NAME\";"
 zcat /tmp/restore/made-XXXX.sql.gz | docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q
 docker compose start app
 ```
-Secret terenkripsi:
+
+---
+
+## E. Opsional (disarankan)
+
+### E1. Alarm kalau backup berhenti
+Cron gagal tanpa suara. Buat check gratis di https://healthchecks.io (period 1 hari, grace 2 jam), lalu:
+```bash
+echo 'HEALTHCHECK_URL=https://hc-ping.com/<uuid>' >> /root/made-deployment/backup.env
+```
+Script ping `/start`, sukses, atau `/fail`. Tidak ada ping dalam 1 hari = email masuk.
+
+### E2. Backup secret terenkripsi
+Dump DB tidak berisi `.env` (password DB, `JWT_SECRET`) dan cert Cloudflare. Kalau VPS hilang, itu yang sulit dibuat ulang.
+```bash
+( umask 077; openssl rand -base64 32 > /root/.backup-passphrase )
+echo 'GPG_PASSFILE=/root/.backup-passphrase' >> /root/made-deployment/backup.env
+apt install -y gnupg          # kalau belum ada
+cat /root/.backup-passphrase  # SALIN ke password manager di laptop. Hilang = secret tidak bisa dibuka.
+```
+Hasil: `gdrive:made-backups/secrets/secrets-<waktu>.tar.gz.gpg`. Simpan passphrase **di luar VPS**.
+Buka isinya:
 ```bash
 rclone copy gdrive:made-backups/secrets/secrets-XXXX.tar.gz.gpg /tmp/restore/
-gpg --batch --pinentry-mode loopback --passphrase-file ~/.backup-passphrase -d /tmp/restore/secrets-XXXX.tar.gz.gpg | tar -tzf -   # lihat isi
+gpg --batch --pinentry-mode loopback --passphrase-file /root/.backup-passphrase -d /tmp/restore/secrets-XXXX.tar.gz.gpg | tar -tzf -
 ```
+
+### E3. Enkripsi dump di Drive (rclone crypt)
+Dump berisi data pelanggan; akun Google yang diretas = data bocor. Bungkus dengan `crypt`:
+```bash
+rclone config
+# n -> name: gdrive-crypt -> Storage: crypt -> remote: gdrive:made-backups-enc
+# filename_encryption: 2 (standard), directory_name_encryption: 1 (true)
+# Password: g (generate), Salt: g (generate)
+```
+Simpan kedua password dan salinan `rclone config file` di password manager. Hilang = backup tidak bisa dibuka.
+Lalu di `backup.env`: `RCLONE_REMOTE=gdrive-crypt` dan `REMOTE_DIR=backups`. Nama file di web Drive jadi acak.
+Restore memakai `gdrive-crypt:backups/...`. Pindahkan dulu backup lama kalau mau konsisten.
+
+---
 
 ## Troubleshooting
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| `invalid_grant` / `Token has been expired or revoked` | Consent screen masih *Testing* (token 7 hari). Publish ke production (A1.3), ulangi A2 + `rclone config reconnect gdrive:` |
-| `remote rclone 'gdrive' tidak ada` di cron | Cron jalan sebagai user lain / `HOME` beda. Pakai `crontab -e` dari user yang sama dengan B2 |
-| `rateLimitExceeded` / `403` | Pakai client ID sendiri (A1), jangan bawaan rclone |
-| Dump 0 byte / `dump GAGAL` | `docker compose ps` di folder tenant (db jalan?), cek `DB_USER`/`DB_NAME` di `.env` |
-| `permission denied` docker | User cron tidak di grup docker: `sudo usermod -aG docker <user>`, login ulang |
-| Folder `made-backups` tidak kelihatan di web Drive | Cek akun Google yang dibuka di browser sama dengan akun saat `rclone authorize`; cari `made-backups` di kolom search Drive; verifikasi dengan `rclone ls gdrive:made-backups`. Dengan remote crypt, nama file di web memang acak |
+| Tombol **Publish app** abu-abu | Branding belum lengkap: isi homepage, privacy policy, authorized domain `madeprinting.com`, Save, refresh halaman Audience (A2) |
+| Halaman console "Failed to load" | Error sementara Google. Tunggu, refresh, atau buka di Incognito |
+| `rclone config show gdrive` tidak menampilkan `client_id` | Remote dibuat tanpa client sendiri. Hapus dan buat ulang (B2) |
+| `invalid_grant` / `Token has been expired or revoked` | App masih *Testing* saat token dibuat, atau token dicabut. Publish (A4), ulangi A6, lalu `rclone config` -> `e` -> `gdrive` -> jawab `y` pada "Already have a token - refresh?" dan tempel token baru |
+| `invalid_client` / `unauthorized_client` | `client_id`/`secret` di rclone tidak cocok dengan token. Samakan lalu buat token baru |
+| `rateLimitExceeded` / `403` | Pakai client ID sendiri (A5), jangan bawaan rclone |
+| `rclone belum terpasang` / `docker tidak ditemukan` di cron | PATH cron minimal. Tambah `PATH=/usr/local/bin:/usr/bin:/bin` di baris atas crontab |
+| `remote rclone 'gdrive' tidak ada` di cron | Cron berjalan sebagai user lain / `HOME` beda. Pakai crontab milik root (yang punya `rclone.conf`) |
+| `dump GAGAL` / dump 0 byte | `docker compose ps` di folder tenant (db jalan?), cek `DB_USER`/`DB_NAME` di `tenants/<nama>/.env` |
+| `Failed to rmdir: directory not empty` saat retensi | Bug lama di script (`--rmdirs`); sudah diperbaiki. Update script: `git pull` |
+| `backup lain sedang jalan (pid N)` | Backup sebelumnya masih berjalan. Kalau proses sudah mati, lock basi dibersihkan otomatis |
+| Folder `made-backups` tidak kelihatan di web Drive | Pastikan akun Google di browser sama dengan akun saat `rclone authorize`; cari `made-backups` di kolom search; verifikasi `rclone ls gdrive:made-backups`. Dengan remote crypt, nama di web memang acak |
+| Jam di Drive beda 7 jam dengan log | Server UTC, browser WIB. Normal |
 | Quota Drive penuh | Turunkan `REMOTE_KEEP_DAYS`; 15 GB gratis dibagi dengan Gmail dan Photos |

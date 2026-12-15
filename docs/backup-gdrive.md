@@ -199,5 +199,5 @@ gpg --batch --pinentry-mode loopback --passphrase-file ~/.backup-passphrase -d /
 | `rateLimitExceeded` / `403` | Pakai client ID sendiri (A1), jangan bawaan rclone |
 | Dump 0 byte / `dump GAGAL` | `docker compose ps` di folder tenant (db jalan?), cek `DB_USER`/`DB_NAME` di `.env` |
 | `permission denied` docker | User cron tidak di grup docker: `sudo usermod -aG docker <user>`, login ulang |
-| Folder `made-backups` tidak kelihatan di web Drive | Normal bila scope `drive.file` dan remote crypt; file ada, cek dengan `rclone ls` |
+| Folder `made-backups` tidak kelihatan di web Drive | Cek akun Google yang dibuka di browser sama dengan akun saat `rclone authorize`; cari `made-backups` di kolom search Drive; verifikasi dengan `rclone ls gdrive:made-backups`. Dengan remote crypt, nama file di web memang acak |
 | Quota Drive penuh | Turunkan `REMOTE_KEEP_DAYS`; 15 GB gratis dibagi dengan Gmail dan Photos |

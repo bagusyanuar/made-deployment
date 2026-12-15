@@ -6,9 +6,9 @@
 #   ./update-tenants.sh --list                       # lihat tenant, tag, image yang sedang jalan
 #   ./update-tenants.sh --dry-run                    # tampilkan rencana, tidak mengubah apa pun
 #   ./update-tenants.sh --canary cashpro-maxis       # update 1 tenant dulu, tanya sebelum lanjut ke sisanya
-#   ./update-tenants.sh --tag v1.4.0                 # pin semua tenant ke tag v1.4.0 (disimpan di .env tenant)
+#   ./update-tenants.sh --tag 1.4.0                 # pin semua tenant ke tag 1.4.0 (disimpan di .env tenant)
 #   ./update-tenants.sh --only made,cashpro-maxis    # hanya tenant tertentu
-#   ./update-tenants.sh --tag v1.3.2 --only made     # rollback 1 tenant ke tag lama
+#   ./update-tenants.sh --tag 1.3.2 --only made     # rollback 1 tenant ke tag lama
 #
 # Per tenant: backup DB -> pull image app -> recreate app (db TIDAK disentuh) -> migrate -> cek sehat.
 # Berhenti di tenant pertama yang gagal (kecuali --keep-going) supaya tidak merusak semua tenant.

@@ -6,7 +6,7 @@
 #   ./deploy.sh              # sync + pull frontend + reload nginx
 #   ./deploy.sh --dry-run    # hanya tampilkan apa yang akan dikirim (rsync -n), tanpa SSH ke server
 #   ./deploy.sh --no-restart # sync file saja, jangan sentuh docker di server
-#   FRONTEND_TAG=v1.4.0 ./deploy.sh   # pin versi frontend shared
+#   FRONTEND_TAG=1.4.0 ./deploy.sh   # pin versi frontend shared
 #
 # PENTING: script ini TIDAK PERNAH menyentuh tenants/<nama>/ di server (data, .env, secret tiap tenant).
 # Satu-satunya isi tenants/ yang dikirim adalah tenants/_template. Tenant dibuat dengan create-tenant.sh

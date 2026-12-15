@@ -15,6 +15,15 @@ Internet ── Cloudflare ── shared-nginx (80/443, cert wildcard per domain
 - **Per tenant (2 container):** `app` (`ghcr.io/bagusyanuar/erp-digital-printing-be`) dan `db` (`postgres:16-alpine`) dengan volume sendiri.
 - Frontend memakai `VITE_API_URL=/api/v1` (relatif), jadi 1 image melayani semua tenant dan request selalu same-origin.
 
+Repo ini hanya deployment. Kode aplikasi ada di dua repo lain (image-nya ditarik dari GHCR):
+
+| Repo | Path di laptop | Image |
+|---|---|---|
+| Frontend `erp-digital-printing` (React, Vite) | `/Users/dystopia/react/erp-digital-printing` | `ghcr.io/bagusyanuar/erp-digital-printing` |
+| Backend `erp-digital-printing-be` (Go, Fiber) | `/Users/dystopia/go/erp-digital-printing-be` | `ghcr.io/bagusyanuar/erp-digital-printing-be` |
+
+Alur rilis, kontrak konfigurasi, dan catatan CI: [docs/apps.md](docs/apps.md).
+
 Perencanaan, alasan desain, dan estimasi kapasitas: [docs/planning/isolated-tenant-stack.md](docs/planning/isolated-tenant-stack.md).
 Migrasi tenant utama dari stack lama: [docs/migration-main-tenant.md](docs/migration-main-tenant.md).
 Backup otomatis DB ke Google Drive: [docs/backup-gdrive.md](docs/backup-gdrive.md).
@@ -74,7 +83,7 @@ berisi `.env`, `env/backend/.env`, `.logs/`) dan `backups/<nama>/` (dump DB dari
 ```bash
 ./deploy.sh --dry-run            # lihat apa yang akan dikirim
 ./deploy.sh                      # kirim + pull frontend + nginx -t + reload
-FRONTEND_TAG=v1.4.0 ./deploy.sh  # pin versi frontend (disimpan di shared-nginx/.env di server)
+FRONTEND_TAG=1.4.0 ./deploy.sh   # pin versi frontend (tag image tanpa awalan v) (disimpan di shared-nginx/.env di server)
 ```
 `deploy.sh` **tidak pernah menyentuh `tenants/<nama>/`**. `conf.d/` di-sync tanpa `--delete` karena conf per tenant
 hanya ada di server (backup folder itu).
@@ -92,9 +101,9 @@ Konvensi: tenant domain cashpro WAJIB berprefix `cashpro-` (pola nginx wildcard 
 ### Update backend tenant (VPS)
 ```bash
 ./update-tenants.sh --list
-./update-tenants.sh --dry-run --tag v1.4.0
-./update-tenants.sh --canary cashpro-maxis --tag v1.4.0     # 1 tenant dulu, tanya sebelum lanjut (pakai ssh -t)
-./update-tenants.sh --only made --tag v1.3.2                # rollback 1 tenant
+./update-tenants.sh --dry-run --tag 1.4.0
+./update-tenants.sh --canary cashpro-maxis --tag 1.4.0     # 1 tenant dulu, tanya sebelum lanjut (pakai ssh -t)
+./update-tenants.sh --only made --tag 1.3.2                # rollback 1 tenant
 ```
 Per tenant: backup `pg_dump` (5 terakhir di `backups/<tenant>/`), pull `app`, recreate `app` saja (`db` tidak disentuh),
 migrate, cek sehat. Berhenti di tenant pertama yang gagal kecuali `--keep-going`.

@@ -297,6 +297,50 @@ Restore memakai `gdrive-crypt:backups/...`. Pindahkan dulu backup lama kalau mau
 
 ---
 
+## F. Pemantauan pertumbuhan (skala)
+
+Backup ini **dump penuh** tiap hari (`pg_dump` seluruh DB, bukan inkremental). Ukuran file, waktu dump, dan pemakaian Drive
+naik kurang lebih sebanding dengan ukuran DB. Perkiraan kasar (tergantung isi data dan spek VPS):
+
+| Ukuran DB | File dump (gzip) | Waktu dump | Drive terpakai (retensi 30 hari) |
+|---|---|---|---|
+| 2 MB (Des 2026) | ~2 MB | beberapa detik | ~60 MB |
+| 500 MB | ~80 MB | ~1 menit | ~2.4 GB |
+| 5 GB | ~800 MB | ~10 menit | ~24 GB |
+| 20 GB | ~3 GB | 30-60 menit | ~90 GB |
+
+Container `db` dibatasi 0.5 CPU, jadi dump ikut melambat. Restore dari SQL biasa jauh lebih lambat daripada dumpnya.
+
+### Cek bulanan (5 menit)
+```bash
+ls -lh /root/made-deployment/backups/gdrive/*/ | tail -20      # ukuran dump terbaru per tenant
+grep -E "Backup |Selesai" /root/logs/backup-gdrive.log | tail -10   # selisih jam = lama proses
+rclone size gdrive:made-backups                                 # total terpakai di Drive
+```
+Catat angkanya (cukup di sini atau di catatan pribadi) supaya tren terlihat.
+
+### Ambang dan tindakan
+
+| Tanda | Ambang | Tindakan |
+|---|---|---|
+| Ukuran satu file dump | > 500 MB | Mulai opsi 1 dan 2 di bawah |
+| Lama proses per tenant (selisih `Backup <tenant>` ke `Selesai`) | > 5 menit | Mulai opsi 2 dan 4 |
+| `rclone size gdrive:made-backups` | > 10 GB (kuota gratis 15 GB dibagi dengan Gmail dan Photos) | Opsi 1 atau 3 |
+| Estimasi waktu restore DB sementara (bagian D) | > 15 menit | Opsi 2 (restore paralel) |
+| Kehilangan data 24 jam tidak bisa diterima, atau DB > 20 GB | | Opsi 5 |
+
+### Opsi penanganan (dari yang paling murah)
+1. **Retensi bertingkat**: 7 harian + 4 mingguan + 6 bulanan, bukan 30 harian. Pemakaian Drive turun sekitar 3x.
+   Perlu ubah logika retensi di `backup-gdrive.sh`.
+2. **`pg_dump -Fc`** (format custom): lebih kecil dan bisa `pg_restore -j N` (restore paralel). Restore jadi `pg_restore`, bukan `psql`.
+3. **Storage lebih besar atau murah**: Google One 100 GB, atau Backblaze B2 / Cloudflare R2. rclone mendukungnya, cukup remote baru dan ubah `RCLONE_REMOTE`.
+4. **Jadwal tenant bergantian** (jam berbeda) supaya beban tidak menumpuk saat tenant bertambah.
+5. **WAL archiving / pgBackRest**: backup inkremental dan restore ke titik waktu tertentu (PITR). Untuk DB puluhan GB atau RPO < 24 jam.
+
+Kalau RPO 24 jam terlalu lama untuk toko, naikkan frekuensi cron (mis. 2-4x sehari) selama dump masih beberapa detik; retensi per hari tidak berubah, hanya jumlah file.
+
+---
+
 ## Troubleshooting
 
 | Gejala | Penyebab / solusi |

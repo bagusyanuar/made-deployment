@@ -11,7 +11,10 @@ services:
       - "shared_buffers=128MB"
       - "-c"
       - "max_connections=50"
+      - "-c"
+      - "timezone=Asia/Jakarta"
     environment:
+      TZ: Asia/Jakarta
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
@@ -47,6 +50,7 @@ services:
     pull_policy: always
     env_file: env/backend/.env
     environment:
+      TZ: Asia/Jakarta   # kolom `timestamp` tanpa zona diisi dari time.Now() app
       DB_HOST: db
       DB_PORT: 5432
       DB_PASSWORD: ${DB_PASSWORD}

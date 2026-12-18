@@ -216,6 +216,38 @@ Pertanyaan: apakah limit CPU sebaiknya diturunkan supaya ada sisa aman dan conta
 
 **Keputusan sementara:** limit CPU saat ini **tidak diubah**. Pasang opsi 1 untuk stack Flex dan (bila perlu) tenant lain; opsi 2 hanya bila ada bukti nyata dari pengukuran. Pekerjaan berat (rilis, migrasi, `update-tenants.sh`) dijalankan di luar jam sibuk toko (09:00-17:00 WIB).
 
+### 2.10 Rencana pesan online (public) oleh tenant Made (dicatat 2026-12-18)
+Klien (tenant utama `made`) mungkin kelak mengembangkan bisnis ke **pesan online untuk customer publik**. **Hanya Made.** Tenant lain tidak disediakan fitur ini; mereka tetap aplikasi internal (POS) seperti sekarang. Belum ada keputusan implementasi, ini baru perkiraan dampak kapasitas.
+
+**Kenapa beban naik (khusus Made):**
+- Trafik publik tidak bisa diprediksi: customer datang kapan saja (malam, akhir pekan, promo), ditambah bot dan crawler. Staf toko hanya jam kerja dan jumlahnya tetap.
+- Katalog, cek harga, status order, dan notifikasi membebani `app` dan `db` Made. Asumsi **1,5-2x** beban POS biasa (belum terukur), jadi Made dihitung sekitar **2 slot**: 1 untuk POS, 1 untuk beban online (0,5-1 slot tambahan).
+- Digital printing berarti **upload file desain** (PDF, PSD, gambar) puluhan MB: memakan CPU, RAM, bandwidth, dan disk.
+- Kemungkinan webhook payment gateway di luar jam kerja toko.
+
+**Dampak ke kapasitas** (kapasitas nyaman 8-10 slot, dikurangi Flex 1 dan Made 2, sisa 5-7 tenant lain):
+
+| | Tenant lain | Total tenant (+ Made) |
+|---|---|---|
+| Sebelum online ordering | 6-8 | 7-9 |
+| Setelah Made buka online | 5-7 | 6-8 |
+| Batas atas (trafik ringan) | 9-12 | 10-13 |
+
+Hanya 1-2 slot yang hilang, dan semua beban tambahan datang dari satu tenant sehingga lebih mudah dikelola dibanding semua tenant ikut online.
+
+**Risiko baru (khusus Made):**
+- **CPU:** lonjakan trafik publik di luar jam kerja. Bila berbagi VPS, tenant lain ikut lemot saat Made ramai.
+- **Disk:** misal 20 order per hari x 20 MB file = sekitar 150 GB per tahun. Disk 200 GB cepat habis. File upload **harus ke object storage** (R2 atau S3), bukan disk VPS.
+- **Keamanan:** layanan publik di VPS yang sama dengan tenant lain; perlu rate limit, Cloudflare WAF, dan validasi upload.
+
+**Opsi desain (urut prioritas):**
+1. **Pisahkan storefront publik dari POS** sebagai container sendiri dengan limit CPU/RAM sendiri (pola seperti Flex), supaya lonjakan publik tidak langsung mencekik POS Made dan tenant lain.
+2. **Cache katalog di Cloudflare** supaya katalog publik tidak menyentuh Go atau Postgres setiap request.
+3. **Upload file ke object storage**, bukan disk VPS.
+4. **Pindahkan Made (POS + storefront) ke VPS sendiri** saat online ordering mulai dibangun. Tenant lain dan Flex tetap di VPS sekarang dengan kapasitas penuh (7-9 tenant), tidak terganggu lonjakan publik; beban yang tidak terprediksi terisolasi di satu VPS. Pemindahan mudah karena stack tenant sudah terpisah. Karena VPS sekarang milik klien (pemilik Made), siapa yang menyewa VPS baru perlu dibicarakan dulu.
+
+**Keputusan sementara:** tidak ada perubahan sekarang. Bila online ordering jadi dikerjakan: (1) ukur trafik nyata tenant pertama, (2) pakai opsi 1-3 sebagai minimum, (3) pertimbangkan opsi 4 sebelum VPS terasa penuh, bukan sesudahnya. Kapasitas di 2.6 dan 2.8 belum memasukkan beban ini.
+
 ## 3. Rilis (rencana)
 
 | Yang berubah | Perintah (di `apps/flex/` di server) |

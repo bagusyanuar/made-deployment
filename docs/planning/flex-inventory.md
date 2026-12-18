@@ -270,6 +270,14 @@ Urutan bila rilis menyentuh API dan UI: **BE dulu** (kompatibel ke belakang), la
 8. Tambahkan `flex-db` ke `backup-gdrive.sh` (script sekarang membaca `tenants/*/`, folder `apps/` belum ikut). Lanjut uji restore sesuai [restore-drill.md](restore-drill.md).
 9. Perbarui README (struktur folder, bagian kapasitas) dan memori proyek.
 
+### Rencana sesi berikutnya
+Permintaan user (2026-12-18): sesi berikutnya **buatkan draft `apps/flex/docker-compose.yaml`** (dan template `.env`, serta `shared-nginx/conf.d/flex.conf` dari draft 2.5). Titik awal:
+- Baca `tenants/_template/docker-compose.yaml` dan `shared-nginx/snippets/tenant-locations.conf` sebagai acuan (Postgres 16-alpine, `max_connections=50`, limit resource, healthcheck, logging, timezone Asia/Jakarta).
+- 3 container: `fe`, `app`, `db`. Alias `flex-fe` dan `flex-app` di `proxy-network`; `db` hanya network internal. Volume `postgres_data` sendiri.
+- Tambahkan `cpu_shares` (lihat 2.9) bila cocok. Limit awal: `fe` 0.25 CPU / 128 MB; `app` dan `db` 0.5 CPU / 512 MB.
+- Nama image `flex-fe` / `flex-be` masih usulan; pakai variabel tag (`FE_TAG`, `BE_TAG`) supaya mudah diganti.
+- Hanya draft file di repo: **jangan** `up` di server, jangan ubah tenant `made` atau `shared-nginx` yang berjalan.
+
 ## 5. Hal yang belum diputuskan
 - Nama final repo dan image (`flex-fe`/`flex-be` hanya usulan).
 - Skala data dan trafik yang diharapkan (jumlah item, user), untuk menentukan limit resource dan perlu tidaknya index/tuning khusus.

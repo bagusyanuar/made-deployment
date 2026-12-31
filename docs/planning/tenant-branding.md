@@ -1,6 +1,6 @@
 # Planning: Branding per Tenant (nama, logo, teks nota)
 
-> **Status:** BELUM DIKERJAKAN (dicatat 2026-12-31). Desain sudah disepakati, tinggal implementasi.
+> **Status:** SEBAGIAN (dicatat 2026-12-31). FE nama + logo: PR #7 repo FE (belum merge). Belum: nginx `/branding/`, BE `receipt_settings`.
 > Menyentuh 3 repo: BE (`erp-digital-printing-be`), FE (`erp-digital-printing`), dan repo deployment ini.
 
 ## 1. Masalah
@@ -96,7 +96,7 @@ PUT  /api/v1/settings/receipt   -> administrator saja
 ### Branding
 - `BrandingProvider`: fetch `/branding/branding.json` saat app start. Kalau gagal, fallback ke default di kode ("MADE").
 - Logo: `<img src="/branding/logo.png">` dengan `onError` fallback ke logo bundle.
-- Pakai di sidebar (ganti `LuBox` + teks `MADE`), `LoginPage` (prop `logo` sudah ada; judul "ERP Printing" juga diganti nama brand),
+- Pakai di sidebar (teks `MADE` + tagline diganti nama tenant; icon `LuBox` **tetap**, logo di sidebar menunggu permintaan klien), `LoginPage` (prop `logo` sudah ada; judul "ERP Printing" juga diganti nama brand),
   `document.title`, dan favicon (di-set via JS).
 - **Belum diputuskan:** logo di `LoginPage` memakai `dark:invert dark:hue-rotate-180`. Cocok untuk logo MADE (hitam-putih),
   tapi logo berwarna tenant lain jadi aneh di dark mode. Pilihan: hapus efek itu, atau tambah field opsional `logoDark`

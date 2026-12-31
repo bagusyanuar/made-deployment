@@ -13,6 +13,15 @@
 Karena domain sudah ada sebelum tenant dibuat, langkah sementara di `madeprinting.com` **tidak perlu**:
 tenant langsung dibuat di `kasirprinting.com`. Tidak ada switch domain, user tidak perlu login ulang.
 
+**Tenant utama `made` TIDAK pindah:** tetap di `pos.madeprinting.com` (conf `madeprinting-main.conf` tidak disentuh).
+Hanya tenant lain (rekan bisnis) yang memakai `kasirprinting.com`. Satu server, satu FE, satu shared-nginx melayani
+kedua domain dengan cert masing-masing (`cert/madeprinting/`, `cert/kasirprinting/`).
+
+```
+pos.madeprinting.com      -> made-app        (tetap)
+<sub>.kasirprinting.com   -> <tenant>-app    (tenant lain)
+```
+
 Nama tenant tidak dicatat di sini (repo public). Prinsip nama tenant tetap: netral dan permanen,
 lihat bagian 0 di runbook switch domain.
 
@@ -65,20 +74,19 @@ Origin CA hanya dipercaya Cloudflare: record tenant **wajib Proxied** (awan oran
 
 1. `shared-nginx/snippets/ssl-kasirprinting.conf` (salin dari `ssl-madeprinting.conf`, ganti path cert).
 2. Entri domain `kasirprinting` di `create-tenant.sh` (bagian "Peta domain").
-3. Routing nginx, salah satu dari:
-   - **Conf per tenant (WILDCARD=0), disarankan.** Sama seperti `madeprinting`: `create-tenant.sh` membuat
-     `conf.d/<tenant>.conf` dengan `server_name` persis. Nama tenant boleh tanpa prefix.
-   - Wildcard (WILDCARD=1) seperti `cashpro.conf`: tidak perlu edit nginx tiap tenant, tapi **wajib prefix**
-     (mis. `kasir-<sub>`). Tanpa prefix, `made.kasirprinting.com` akan diteruskan ke backend tenant `made`
-     (alias `made-app`), sehingga tenant domain lain bisa diakses lewat domain ini.
-4. DNS per tenant di Cloudflare: `A <sub> -> IP VPS`, Proxied (atau satu record wildcard `*` kalau memakai opsi wildcard).
+3. Routing nginx: **conf per tenant (WILDCARD=0)** (diputuskan 2026-12-31). Sama seperti `madeprinting`:
+   `create-tenant.sh` membuat `conf.d/<tenant>.conf` dengan `server_name` persis. Nama tenant tanpa prefix.
+   - Hanya subdomain yang didaftarkan yang jalan; host lain jatuh ke server default di `00-common.conf` (`return 444`).
+   - **Wildcard tidak dipakai:** tanpa prefix, `made.kasirprinting.com` akan diteruskan ke `made-app`, sehingga data
+     tenant `made` bisa dibuka lewat domain klien lain. Tenant `made` hanya boleh bisa diakses lewat `madeprinting.com`.
+4. DNS per tenant di Cloudflare: `A <sub> -> IP VPS`, Proxied. Tanpa record wildcard `*`.
 5. Dokumentasi: README (diagram, daftar domain, contoh `create-tenant.sh`).
 
 ## 5. Keputusan yang masih terbuka
 
 - [ ] Format alamat: `<sub>.kasirprinting.com` per tenant, atau domain utama `kasirprinting.com` untuk satu tenant?
 - [ ] Apakah klien memakai email di `kasirprinting.com`? (menentukan record MX/TXT yang dipertahankan)
-- [ ] Routing: conf per tenant (disarankan) atau wildcard + prefix?
+- [x] Routing: conf per tenant, tanpa prefix (2026-12-31). Tenant `made` tetap di `madeprinting.com`.
 - [ ] Nasib `cashpro.com`: masih dipakai atau entri `cashpro` (script, `cashpro.conf`, README) dibersihkan?
       Di server `cashpro.conf` saat ini dinonaktifkan (`cashpro.conf.disabled`).
 - [ ] Persetujuan backup: `backup-gdrive.sh` otomatis mem-backup semua tenant ke Drive pemilik platform.

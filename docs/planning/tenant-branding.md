@@ -45,8 +45,16 @@ shared-nginx/branding/
 
 `branding.json`:
 ```json
-{ "name": "MADE", "tagline": "Digital Printing ERP", "receiptName": "MADE DIGITAL PRINTING" }
+{
+  "name": "MADE",
+  "tagline": "Digital Printing ERP",
+  "receiptName": "MADE DIGITAL PRINTING",
+  "receiptLines": ["INDOOR - OUTDOOR - A3+ - DTF - SPANDUK KAIN", "Jl. ...", "Buka : ...", "WA. ..."]
+}
 ```
+- `receiptName` + `receiptLines`: header nota (cetak thermal, preview, gambar WA). Jalur sementara sampai `receipt_settings`
+  (PR #10 repo FE). Field tidak ada = default bundle (header MADE); `[]` = tanpa baris tambahan.
+  Tiap baris maks 48 karakter supaya muat di printer 80mm (58mm: 32).
 
 ### Git: opsi 2 (hanya di server)
 Repo ini **PUBLIC**. Kalau folder tenant di-commit, daftar klien ikut terlihat. Jadi:

@@ -2,6 +2,9 @@
 shared-nginx/cert/**/*.pem
 shared-nginx/cert/**/*.key
 shared-nginx/.env
+# Branding tenant hanya di server (repo public: nama klien tidak di-commit), kecuali _default
+shared-nginx/branding/*
+!shared-nginx/branding/_default/
 tenants/*/.env
 tenants/*/env/backend/.env
 tenants/*/.logs/

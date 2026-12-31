@@ -101,6 +101,7 @@ backup_secrets() {
     find "$TENANTS_DIR" -maxdepth 4 \( -path '*/_template' -prune \) -o \
       \( -name .env -o -path '*/env/backend/.env' \) -type f -print
     find "$BASE_DIR/shared-nginx/cert" -type f 2>/dev/null
+    find "$BASE_DIR/shared-nginx/branding" -type f 2>/dev/null
     [[ -f "$BASE_DIR/shared-nginx/.env" ]] && echo "$BASE_DIR/shared-nginx/.env"
   )
   [[ ${#files[@]} -gt 0 ]] || return 0

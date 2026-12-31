@@ -1,6 +1,8 @@
 # Planning: Branding per Tenant (nama, logo, teks nota)
 
-> **Status:** SEBAGIAN (dicatat 2026-12-31). FE nama + logo: PR #7 repo FE (belum merge). Belum: nginx `/branding/`, BE `receipt_settings`.
+> **Status:** SEBAGIAN (dicatat 2026-12-31). FE nama + logo: PR #7 repo FE. Nginx `/branding/` + mount + `.gitignore` + backup: sudah di repo
+> (mount baru aktif setelah container `shared-nginx` di-recreate: `cd shared-nginx && docker compose up -d nginx`, jeda beberapa detik untuk semua tenant).
+> Tenant tanpa `logo.png` memakai logo bawaan bundle FE (logo MADE). Belum: BE `receipt_settings`, header nota masih hardcode MADE.
 > Menyentuh 3 repo: BE (`erp-digital-printing-be`), FE (`erp-digital-printing`), dan repo deployment ini.
 
 ## 1. Masalah

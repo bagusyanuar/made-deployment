@@ -12,6 +12,8 @@ services:
       - ./conf.d:/etc/nginx/conf.d:ro
       - ./snippets:/etc/nginx/snippets:ro
       - ./cert:/etc/nginx/cert:ro
+      # Branding per tenant (nama, logo). JANGAN mount folder tenants/: isinya .env dan password DB.
+      - ./branding:/srv/branding:ro
     networks:
       - proxy-network
     deploy:

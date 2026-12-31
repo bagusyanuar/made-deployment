@@ -235,6 +235,12 @@ if [[ $NO_SEED -eq 0 ]]; then
   docker compose exec -T app ./seed
 fi
 
+# Akses DBeaver: port db di 127.0.0.1 + user read-only monitor_ro (lihat enable-db-access.sh).
+# Tenant baru belum dipakai, jadi recreate container db di sini aman.
+STAGE="akses db (enable-db-access.sh)"
+info "Menyiapkan akses DBeaver (127.0.0.1 + user read-only)"
+BASE_DIR="$BASE_DIR" "$BASE_DIR/enable-db-access.sh" "$TENANT_NAME" --yes
+
 # ---- 3. Daftarkan ke nginx -------------------------------------------------
 if [[ $NO_NGINX -eq 1 ]]; then
   info "Nginx dilewati (--no-nginx). Conf nonaktif: $CONF_OUT"
@@ -274,6 +280,8 @@ cat <<EOF
  URL        : https://$FQDN
  Folder     : $TENANT_DIR
  Smoke test : frontend=$code_web  api=$code_api   (502/504/000 = ada masalah; 401/404 di api = normal)
+
+ DBeaver    : ./enable-db-access.sh $TENANT_NAME --show
 
  Yang masih perlu kamu cek:
   - DNS: pastikan record untuk $FQDN ada di Cloudflare (proxied), atau wildcard * untuk $DOMAIN.

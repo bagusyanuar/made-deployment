@@ -123,15 +123,20 @@ cd tenants/<nama> && ./seed.sh
 ```
 
 ### Akses database (DBeaver)
-Port Postgres tidak dipublikasikan. Untuk akses sementara, buat `tenants/<nama>/docker-compose.override.yaml`:
-```yaml
-services:
-  db:
-    ports:
-      - "127.0.0.1:5433:5432"   # port host unik per tenant
+Port Postgres tidak pernah dibuka ke internet. Per tenant, `enable-db-access.sh` membuat
+`tenants/<nama>/docker-compose.override.yaml` yang mem-bind db ke **`127.0.0.1:<port>`** (port unik mulai 5433)
+dan user read-only `monitor_ro` (password di `tenants/<nama>/.env`, `DB_MONITOR_PASSWORD`).
+Tenant baru dari `create-tenant.sh` otomatis disiapkan. Tenant lama (sekali saja, saat toko tutup):
+```bash
+./enable-db-access.sh made          # recreate container db (jeda beberapa detik), lalu tampilkan info DBeaver
+./enable-db-access.sh made --show   # tampilkan lagi info koneksi
 ```
-lalu `docker compose up -d db` dan buka SSH tunnel: `ssh -L 5433:127.0.0.1:5433 vps-hostinger`.
-Hapus override setelah selesai.
+DBeaver: tab **SSH** (host IP VPS, user root, public key), tab **Main** host `127.0.0.1`, port dari `--show`,
+user `monitor_ro`. Satu koneksi per tenant.
+- **WAJIB `127.0.0.1:`** di binding port. `"5433:5432"` tanpa alamat membuat Docker membuka port ke internet
+  dan melewati firewall. Script menolak lanjut kalau port terbuka di alamat lain.
+- `monitor_ro` hanya bisa membaca dan melihat statistik/sesi. Perbaikan data tetap lewat `psql` di server.
+- Cek dari laptop: `nc -vz <IP VPS> <port>` harus **gagal**.
 
 ### Pantau kapasitas VPS (bulanan, dan tiap tambah tenant)
 Spek: 4 vCPU, 16 GB RAM, 200 GB NVMe (Hostinger KVM 4). Estimasi di [planning](docs/planning/isolated-tenant-stack.md):

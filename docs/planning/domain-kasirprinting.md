@@ -1,7 +1,7 @@
 # Planning: domain `kasirprinting.com` untuk tenant rekan bisnis
 
 > **Status:** PERSIAPAN (dicatat 2026-12-31). Domain sudah dibeli klien di Hostinger, belum terhubung ke Cloudflare.
-> Belum ada perubahan di repo ini (script, nginx). Tenant yang akan memakai domain ini belum dibuat.
+> Script + snippet SSL sudah disiapkan (bagian 4). Tenant yang akan memakai domain ini belum dibuat.
 
 ## 1. Latar belakang
 
@@ -75,17 +75,19 @@ Browser ──HTTPS──> Cloudflare ──HTTPS──> VPS (shared-nginx)
 
 Origin CA hanya dipercaya Cloudflare: record tenant **wajib Proxied** (awan oranye). DNS only = error sertifikat di browser.
 
-## 4. Perubahan di repo ini (belum dikerjakan)
+## 4. Perubahan di repo ini
 
-1. `shared-nginx/snippets/ssl-kasirprinting.conf` (salin dari `ssl-madeprinting.conf`, ganti path cert).
-2. Entri domain `kasirprinting` di `create-tenant.sh` (bagian "Peta domain").
+1. [x] `shared-nginx/snippets/ssl-kasirprinting.conf` (salinan `ssl-madeprinting.conf`, path cert `cert/kasirprinting/`).
+2. [x] Entri domain `kasirprinting` di `create-tenant.sh` (WILDCARD=0, tanpa prefix), plus opsi **`--no-nginx`**:
+   stack + migrate + seed jalan, conf ditulis `conf.d/<tenant>.conf.disabled`, cert tidak dicek, smoke test langsung
+   ke `<tenant>-app:8000` lewat proxy-network. Untuk menyiapkan BE sebelum domain/cert siap.
 3. Routing nginx: **conf per tenant (WILDCARD=0)** (diputuskan 2026-12-31). Sama seperti `madeprinting`:
    `create-tenant.sh` membuat `conf.d/<tenant>.conf` dengan `server_name` persis. Nama tenant tanpa prefix.
    - Hanya subdomain yang didaftarkan yang jalan; host lain jatuh ke server default di `00-common.conf` (`return 444`).
    - **Wildcard tidak dipakai:** tanpa prefix, `made.kasirprinting.com` akan diteruskan ke `made-app`, sehingga data
      tenant `made` bisa dibuka lewat domain klien lain. Tenant `made` hanya boleh bisa diakses lewat `madeprinting.com`.
 4. DNS per tenant di Cloudflare: `A <sub> -> IP VPS`, Proxied. Tanpa record wildcard `*`.
-5. Dokumentasi: README (diagram, daftar domain, contoh `create-tenant.sh`).
+5. [x] Dokumentasi: README (diagram, daftar domain, contoh `create-tenant.sh`, `--no-nginx`).
 6. Domain utama untuk landing page (nanti, terpisah dari tenant):
    - Sampai landing page ada: **tidak ada record DNS** untuk `kasirprinting.com` dan `www`. Kalau ada record yang
      ter-proxy tanpa blok `server` di nginx, request jatuh ke server default (`return 444`) dan pengunjung melihat error.
@@ -111,4 +113,7 @@ Origin CA hanya dipercaya Cloudflare: record tenant **wajib Proxied** (awan oran
 3. Putuskan poin di bagian 5.
 4. Perubahan repo (bagian 4), push, `git pull --ff-only` di server.
 5. DNS tenant, lalu `./create-tenant.sh kasirprinting <sub>` per tenant.
+   Kalau BE perlu disiapkan sebelum domain/cert siap: `./create-tenant.sh kasirprinting <sub> --no-nginx`,
+   lalu setelah cert ada: `mv shared-nginx/conf.d/<sub>.conf.disabled shared-nginx/conf.d/<sub>.conf`,
+   `docker exec shared-nginx nginx -t && docker exec shared-nginx nginx -s reload`.
 6. Branding tenant (`shared-nginx/branding/<tenant>/`, lihat [tenant-branding.md](tenant-branding.md)) kalau fitur itu sudah rilis.

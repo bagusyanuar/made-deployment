@@ -4,9 +4,11 @@
 # Dijalankan DI VPS, dari /root/made-deployment (atau set BASE_DIR).
 #
 #   ./create-tenant.sh madeprinting tenant-b     -> tenant-b.madeprinting.com
+#   ./create-tenant.sh kasirprinting tenant-c    -> tenant-c.kasirprinting.com (tenant: tenant-c)
 #   ./create-tenant.sh cashpro maxis             -> maxis.cashpro.com (tenant: cashpro-maxis)
 #   ./create-tenant.sh cashpro maxis --files-only   # hanya generate file, tidak menyentuh docker/nginx
 #   ./create-tenant.sh cashpro maxis --no-seed
+#   ./create-tenant.sh kasirprinting tenant-c --no-nginx   # stack + migrate + seed, nginx belum didaftarkan
 #
 set -euo pipefail
 
@@ -27,22 +29,29 @@ info() { echo "==> $*"; }
 
 usage() {
   cat <<'EOF'
-Usage: create-tenant.sh <domain> <subdomain> [--files-only] [--no-seed]
+Usage: create-tenant.sh <domain> <subdomain> [--files-only] [--no-seed] [--no-nginx]
 
-  domain      madeprinting | cashpro
+  domain      madeprinting | kasirprinting | cashpro
   subdomain   huruf kecil, angka, strip (maks 30 karakter), contoh: maxis
   --files-only  hanya buat folder/.env/conf nginx; tidak menjalankan docker, migrate, seed, reload nginx
   --no-seed     lewati seeder
+  --no-nginx    jalankan stack (db + app), migrate, seed, tapi BELUM daftarkan ke nginx:
+                conf dibuat sebagai conf.d/<tenant>.conf.disabled (tidak dimuat nginx) dan cert tidak dicek.
+                Untuk menyiapkan BE sebelum domain/cert siap. Aktifkan nanti:
+                  mv conf.d/<tenant>.conf.disabled conf.d/<tenant>.conf
+                  docker exec shared-nginx nginx -t && docker exec shared-nginx nginx -s reload
+                Hanya untuk domain non-wildcard.
 EOF
 }
 
 # ---- Argumen ---------------------------------------------------------------
-DOMAIN_KEY="" SUB="" FILES_ONLY=0 NO_SEED=0
+DOMAIN_KEY="" SUB="" FILES_ONLY=0 NO_SEED=0 NO_NGINX=0
 for arg in "$@"; do
   case "$arg" in
     -h|--help)    usage; exit 0 ;;
     --files-only) FILES_ONLY=1 ;;
     --no-seed)    NO_SEED=1 ;;
+    --no-nginx)   NO_NGINX=1 ;;
     -*)           usage; die "opsi tidak dikenal: $arg" ;;
     *)            if [[ -z "$DOMAIN_KEY" ]]; then DOMAIN_KEY="$arg"
                   elif [[ -z "$SUB" ]]; then SUB="$arg"
@@ -56,9 +65,13 @@ done
 # NAME_PREFIX : prefix nama tenant (HARUS cocok dengan pola di conf.d/<domain>.conf kalau wildcard)
 # WILDCARD    : 1 = nginx pakai 1 conf wildcard (tidak perlu file conf per tenant)
 case "$DOMAIN_KEY" in
-  madeprinting) DOMAIN="madeprinting.com"; NAME_PREFIX="";         WILDCARD=0 ;;
-  cashpro)      DOMAIN="cashpro.com";      NAME_PREFIX="cashpro-"; WILDCARD=1 ;;
-  *) die "domain '$DOMAIN_KEY' tidak dikenal (madeprinting | cashpro)" ;;
+  madeprinting)  DOMAIN="madeprinting.com";  NAME_PREFIX="";         WILDCARD=0 ;;
+  # kasirprinting: conf per tenant, TANPA wildcard. Wildcard tanpa prefix akan membuat
+  # <tenant-lain>.kasirprinting.com (mis. made) tembus ke backend tenant domain lain.
+  # Apex kasirprinting.com + www dicadangkan untuk landing page, bukan tenant.
+  kasirprinting) DOMAIN="kasirprinting.com"; NAME_PREFIX="";         WILDCARD=0 ;;
+  cashpro)       DOMAIN="cashpro.com";       NAME_PREFIX="cashpro-"; WILDCARD=1 ;;
+  *) die "domain '$DOMAIN_KEY' tidak dikenal (madeprinting | kasirprinting | cashpro)" ;;
 esac
 
 # ---- Validasi --------------------------------------------------------------
@@ -68,27 +81,37 @@ for r in $RESERVED; do
   [[ "$SUB" != "$r" ]] || die "subdomain '$SUB' dicadangkan"
 done
 
+[[ $NO_NGINX -eq 0 || $WILDCARD -eq 0 ]] \
+  || die "--no-nginx hanya untuk domain non-wildcard ($DOMAIN_KEY memakai conf wildcard)"
+
 TENANT_NAME="${NAME_PREFIX}${SUB}"
 FQDN="${SUB}.${DOMAIN}"
 TENANT_DIR="$TENANTS_DIR/$TENANT_NAME"
 CONF_FILE="$NGINX_DIR/conf.d/${TENANT_NAME}.conf"
+# --no-nginx: conf ditulis dengan akhiran .disabled supaya tidak dimuat nginx. Conf yang menunjuk cert
+# yang belum ada membuat nginx GAGAL START saat container restart (semua tenant mati).
+CONF_OUT="$CONF_FILE"
+[[ $NO_NGINX -eq 1 ]] && CONF_OUT="$CONF_FILE.disabled"
 DB_NAME="db_${TENANT_NAME//-/_}"
 
 [[ -d "$TEMPLATE_DIR" ]]   || die "template tidak ditemukan: $TEMPLATE_DIR"
 [[ ! -e "$TENANT_DIR" ]]   || die "tenant sudah ada: $TENANT_DIR"
 if [[ $WILDCARD -eq 0 ]]; then
   [[ -d "$NGINX_DIR/conf.d" ]] || die "folder tidak ditemukan: $NGINX_DIR/conf.d"
-  [[ ! -e "$CONF_FILE" ]]      || die "conf nginx sudah ada: $CONF_FILE"
+  [[ ! -e "$CONF_FILE" ]]          || die "conf nginx sudah ada: $CONF_FILE"
+  [[ ! -e "$CONF_FILE.disabled" ]] || die "conf nginx (nonaktif) sudah ada: $CONF_FILE.disabled"
 fi
 
 if [[ $FILES_ONLY -eq 0 ]]; then
   command -v docker >/dev/null          || die "docker tidak ditemukan"
   docker network inspect "$PROXY_NETWORK" >/dev/null 2>&1 \
     || die "network '$PROXY_NETWORK' belum ada (jalankan dulu shared-nginx: docker compose up -d)"
-  docker ps --format '{{.Names}}' | grep -qx "$NGINX_CONTAINER" \
-    || die "container '$NGINX_CONTAINER' tidak berjalan"
-  [[ -f "$NGINX_DIR/cert/$DOMAIN_KEY/fullchain.pem" ]] \
-    || die "cert belum ada: $NGINX_DIR/cert/$DOMAIN_KEY/fullchain.pem"
+  if [[ $NO_NGINX -eq 0 ]]; then
+    docker ps --format '{{.Names}}' | grep -qx "$NGINX_CONTAINER" \
+      || die "container '$NGINX_CONTAINER' tidak berjalan"
+    [[ -f "$NGINX_DIR/cert/$DOMAIN_KEY/fullchain.pem" ]] \
+      || die "cert belum ada: $NGINX_DIR/cert/$DOMAIN_KEY/fullchain.pem (pakai --no-nginx untuk menyiapkan stack dulu)"
+  fi
 fi
 
 # ---- Cleanup kalau gagal ---------------------------------------------------
@@ -98,7 +121,7 @@ cleanup() {
   [[ $rc -eq 0 ]] && return 0
   echo >&2
   if [[ "$STAGE" == "files" ]]; then
-    [[ $CREATED_CONF -eq 1 ]] && rm -f "$CONF_FILE"
+    [[ $CREATED_CONF -eq 1 ]] && rm -f "$CONF_OUT"
     [[ $CREATED_DIR  -eq 1 ]] && rm -rf "$TENANT_DIR"
     echo "GAGAL saat membuat file. Folder/conf yang baru dibuat sudah dibersihkan." >&2
   else
@@ -106,7 +129,10 @@ cleanup() {
     echo "Stack tidak dihapus otomatis (bisa sudah berisi data). Cek:" >&2
     echo "  cd $TENANT_DIR && docker compose logs --tail=50" >&2
     echo "Untuk membatalkan total: cd $TENANT_DIR && docker compose down -v && cd .. && rm -rf $TENANT_NAME" >&2
-    [[ $CREATED_CONF -eq 1 ]] && echo "  dan hapus $CONF_FILE lalu reload nginx" >&2
+    if [[ $CREATED_CONF -eq 1 ]]; then
+      if [[ $NO_NGINX -eq 1 ]]; then echo "  dan hapus $CONF_OUT" >&2
+      else echo "  dan hapus $CONF_FILE lalu reload nginx" >&2; fi
+    fi
   fi
   return $rc
 }
@@ -159,7 +185,7 @@ chmod 600 "$TENANT_DIR/.env" "$BACKEND_ENV"
 
 # Conf nginx per tenant (hanya untuk domain non-wildcard)
 if [[ $WILDCARD -eq 0 ]]; then
-  cat > "$CONF_FILE" <<EOF
+  cat > "$CONF_OUT" <<EOF
 # Tenant $TENANT_NAME. Dibuat otomatis oleh create-tenant.sh pada $(date +%F)
 server {
     listen 443 ssl;
@@ -172,14 +198,14 @@ server {
     include /etc/nginx/snippets/tenant-locations.conf;
 }
 EOF
-  chmod 644 "$CONF_FILE"
+  chmod 644 "$CONF_OUT"
   CREATED_CONF=1
 fi
 
 if [[ $FILES_ONLY -eq 1 ]]; then
   STAGE="done"
   info "Selesai (--files-only). File ada di $TENANT_DIR"
-  [[ $WILDCARD -eq 0 ]] && echo "    Conf nginx: $CONF_FILE (reload nginx belum dilakukan)"
+  [[ $WILDCARD -eq 0 ]] && echo "    Conf nginx: $CONF_OUT (reload nginx belum dilakukan)"
   exit 0
 fi
 
@@ -210,7 +236,9 @@ if [[ $NO_SEED -eq 0 ]]; then
 fi
 
 # ---- 3. Daftarkan ke nginx -------------------------------------------------
-if [[ $WILDCARD -eq 0 ]]; then
+if [[ $NO_NGINX -eq 1 ]]; then
+  info "Nginx dilewati (--no-nginx). Conf nonaktif: $CONF_OUT"
+elif [[ $WILDCARD -eq 0 ]]; then
   STAGE="nginx reload"
   info "Validasi & reload nginx"
   docker exec "$NGINX_CONTAINER" nginx -t
@@ -219,11 +247,23 @@ else
   info "Domain $DOMAIN memakai conf wildcard, tidak ada perubahan nginx"
 fi
 
-# ---- 4. Smoke test (lewat nginx lokal, tanpa DNS) -------------------------
+# ---- 4. Smoke test --------------------------------------------------------
 STAGE="smoke test"
 sleep 2
-code_web=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$FQDN:443:127.0.0.1" "https://$FQDN/" || true)
-code_api=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$FQDN:443:127.0.0.1" "https://$FQDN/api/v1/" || true)
+if [[ $NO_NGINX -eq 1 ]]; then
+  # Tanpa nginx: cek backend langsung lewat proxy-network (wget bawaan image nginx:alpine).
+  code_web="-"
+  if docker ps --format '{{.Names}}' | grep -qx "$NGINX_CONTAINER"; then
+    code_api=$(docker exec "$NGINX_CONTAINER" wget -q -S -O /dev/null -T 10 "http://${TENANT_NAME}-app:8000/api/v1/" 2>&1 \
+      | awk '/^ *HTTP\//{code=$2; exit} END{print code ? code : "000"}' || true)
+  else
+    code_api="(dilewati: $NGINX_CONTAINER tidak berjalan)"
+  fi
+else
+  # Lewat nginx lokal, tanpa DNS.
+  code_web=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$FQDN:443:127.0.0.1" "https://$FQDN/" || true)
+  code_api=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$FQDN:443:127.0.0.1" "https://$FQDN/api/v1/" || true)
+fi
 STAGE="done"
 
 cat <<EOF
@@ -233,13 +273,21 @@ cat <<EOF
 ============================================================
  URL        : https://$FQDN
  Folder     : $TENANT_DIR
- Smoke test : frontend=$code_web  api=$code_api   (502/504/000 = ada masalah; 404 di api = normal)
+ Smoke test : frontend=$code_web  api=$code_api   (502/504/000 = ada masalah; 401/404 di api = normal)
 
  Yang masih perlu kamu cek:
   - DNS: pastikan record untuk $FQDN ada di Cloudflare (proxied), atau wildcard * untuk $DOMAIN.
   - Seeder membuat user admin default. SEGERA ganti password-nya setelah login pertama.
   - Secret (DB + JWT) hanya ada di $TENANT_DIR/.env dan env/backend/.env. Masukkan ke backup aman.
 EOF
+if [[ $NO_NGINX -eq 1 ]]; then
+  cat <<EOF
+
+ Nginx BELUM didaftarkan (--no-nginx). Setelah cert ada di $NGINX_DIR/cert/$DOMAIN_KEY/:
+   mv $CONF_OUT $CONF_FILE
+   docker exec $NGINX_CONTAINER nginx -t && docker exec $NGINX_CONTAINER nginx -s reload
+EOF
+fi
 case "$code_web$code_api" in
   *502*|*504*|*000*) echo " ! PERINGATAN: smoke test mengindikasikan masalah. Cek: docker compose -f $TENANT_DIR/docker-compose.yaml logs --tail=50" ;;
 esac

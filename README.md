@@ -8,6 +8,7 @@ Internet ── Cloudflare ── shared-nginx (80/443, cert wildcard per domain
                               ├── /          ──► shared-frontend (1 container, semua tenant)
                               ├── pos.madeprinting.com /api/    ──► made-app ──► made-db            (tenant utama)
                               ├── tenant-b.madeprinting.com /api/ ──► tenant-b-app ──► tenant-b-db
+                              ├── <sub>.kasirprinting.com /api/ ──► <sub>-app ──► <sub>-db        (conf per tenant)
                               └── <sub>.cashpro.com /api/       ──► cashpro-<sub>-app ──► cashpro-<sub>-db
 ```
 
@@ -66,8 +67,10 @@ berisi `.env`, `env/backend/.env`, `.logs/`) dan `backups/<nama>/` (dump DB dari
    ```bash
    echo $CR_PAT | docker login ghcr.io -u bagusyanuar --password-stdin
    ```
-2. Cloudflare, per domain (`madeprinting.com`, `cashpro.com`): SSL/TLS mode **Full (strict)**, buat Origin CA
-   wildcard (`domain` + `*.domain`), simpan di `shared-nginx/cert/<domain>/` di laptop. DNS: record `*` (proxied) ke IP VPS.
+2. Cloudflare, per domain (`madeprinting.com`, `kasirprinting.com`, `cashpro.com`): SSL/TLS mode **Full (strict)**, buat Origin CA
+   wildcard (`domain` + `*.domain`), simpan di `shared-nginx/cert/<domain>/` di laptop. DNS: record per tenant (proxied)
+   ke IP VPS; record `*` hanya untuk domain yang memakai conf wildcard (`cashpro.com`).
+   `kasirprinting.com`: apex + `www` dicadangkan untuk landing page, lihat `docs/planning/domain-kasirprinting.md`.
    Wildcard hanya mencakup 1 level subdomain (`maxis.cashpro.com`, bukan `a.b.cashpro.com`).
 3. Lengkapi daftar `set_real_ip_from` Cloudflare di `shared-nginx/conf.d/00-common.conf`
    (range di https://www.cloudflare.com/ips-v4 dan ips-v6) supaya IP client asli terbaca.
@@ -92,8 +95,13 @@ hanya ada di server (backup folder itu).
 ```bash
 ./create-tenant.sh cashpro maxis           # maxis.cashpro.com  (tenant: cashpro-maxis, tanpa edit nginx)
 ./create-tenant.sh madeprinting tenant-b   # tenant-b.madeprinting.com (+ conf nginx + reload)
+./create-tenant.sh kasirprinting tenant-c  # tenant-c.kasirprinting.com (tenant: tenant-c, + conf nginx + reload)
 ./create-tenant.sh cashpro maxis --files-only   # hanya generate file
+./create-tenant.sh kasirprinting tenant-c --no-nginx   # siapkan BE dulu (stack + migrate + seed), domain/cert belum siap
 ```
+`--no-nginx`: conf ditulis sebagai `conf.d/<tenant>.conf.disabled` dan cert tidak dicek. Conf yang menunjuk cert yang
+belum ada **jangan** ditaruh aktif di `conf.d/`: nginx gagal start saat container restart dan semua tenant mati.
+Setelah cert ada: `mv conf.d/<tenant>.conf.disabled conf.d/<tenant>.conf`, lalu `nginx -t` dan reload.
 Script: validasi nama, generate password DB dan JWT unik, `up -d`, migrate, seed, reload nginx (domain non-wildcard),
 smoke test. Setelahnya: pastikan DNS ada, lalu **ganti password admin default dari seeder**.
 Konvensi: tenant domain cashpro WAJIB berprefix `cashpro-` (pola nginx wildcard memetakan `<sub>.cashpro.com` ke alias `cashpro-<sub>-app`).

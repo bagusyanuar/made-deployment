@@ -22,6 +22,11 @@ pos.madeprinting.com      -> made-app        (tetap)
 <sub>.kasirprinting.com   -> <tenant>-app    (tenant lain)
 ```
 
+**Format alamat (diputuskan 2026-12-31):**
+- Tiap tenant: `<sub>.kasirprinting.com` (satu subdomain per tenant, sub = nama tenant).
+- Domain utama `kasirprinting.com` (dan `www`) **dicadangkan untuk landing page company profile**, dikerjakan nanti.
+  Bukan untuk tenant mana pun.
+
 Nama tenant tidak dicatat di sini (repo public). Prinsip nama tenant tetap: netral dan permanen,
 lihat bagian 0 di runbook switch domain.
 
@@ -81,10 +86,17 @@ Origin CA hanya dipercaya Cloudflare: record tenant **wajib Proxied** (awan oran
      tenant `made` bisa dibuka lewat domain klien lain. Tenant `made` hanya boleh bisa diakses lewat `madeprinting.com`.
 4. DNS per tenant di Cloudflare: `A <sub> -> IP VPS`, Proxied. Tanpa record wildcard `*`.
 5. Dokumentasi: README (diagram, daftar domain, contoh `create-tenant.sh`).
+6. Domain utama untuk landing page (nanti, terpisah dari tenant):
+   - Sampai landing page ada: **tidak ada record DNS** untuk `kasirprinting.com` dan `www`. Kalau ada record yang
+     ter-proxy tanpa blok `server` di nginx, request jatuh ke server default (`return 444`) dan pengunjung melihat error.
+   - Saat dikerjakan: blok `server` sendiri untuk `kasirprinting.com` + `www.kasirprinting.com` (redirect `www` ke apex),
+     melayani file statis landing page (folder atau container sendiri), **tanpa** `tenant-locations.conf`
+     (tidak ada `/api/` dan tidak menunjuk backend tenant mana pun). Cert Origin CA di bagian 3 sudah mencakup apex.
+   - `www` sudah ada di daftar `RESERVED` `create-tenant.sh`, jadi tidak bisa terpakai jadi nama tenant.
 
 ## 5. Keputusan yang masih terbuka
 
-- [ ] Format alamat: `<sub>.kasirprinting.com` per tenant, atau domain utama `kasirprinting.com` untuk satu tenant?
+- [x] Format alamat: `<sub>.kasirprinting.com` per tenant; apex `kasirprinting.com` untuk landing page company profile (nanti).
 - [ ] Apakah klien memakai email di `kasirprinting.com`? (menentukan record MX/TXT yang dipertahankan)
 - [x] Routing: conf per tenant, tanpa prefix (2026-12-31). Tenant `made` tetap di `madeprinting.com`.
 - [ ] Nasib `cashpro.com`: masih dipakai atau entri `cashpro` (script, `cashpro.conf`, README) dibersihkan?
